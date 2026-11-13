@@ -1,0 +1,36 @@
+# ---- Secrets: NEVER commit these. Real values live in .env files on your computer and in
+# ---- the Render dashboard. (.env.example files are safe: they hold placeholders only.)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+.venv/
+venv/
+*.egg-info/
+
+# ---- Node / Vite
+node_modules/
+dist/
+coverage/
+
+# ---- Runtime data created while the app runs
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/backups/
+backend/instance/
+celerybeat-schedule*
+*.db
+*.sqlite3
+
+# ---- Editor and OS clutter
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

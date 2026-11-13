@@ -1,0 +1,14 @@
+# StudyPulse database migrations
+
+V13 introduces explicit schema migrations. The first V13 revision adds the
+persistent evidence, priority-decision and misconception tables without
+recreating or dropping existing V12 tables.
+
+For a deployed database:
+
+    flask db upgrade
+
+For a new database, the application bootstrap may still create the complete
+schema, after which the migration state should be stamped/managed according
+to the deployment procedure. Never use destructive table recreation against
+an existing student database.

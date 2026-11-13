@@ -1,0 +1,15 @@
+# Automatic HTTPS in front of the app (compose profile "tls").
+# Caddy obtains and renews certificates for $SITE_DOMAIN and forwards plain HTTP
+# to the frontend container. With this in front, set TRUST_PROXY_HOPS=2
+# (Caddy + the frontend's nginx) so rate limits see real client addresses.
+{$SITE_DOMAIN} {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
+    }
+    request_body {
+        max_size 25MB
+    }
+    reverse_proxy frontend:80
+}

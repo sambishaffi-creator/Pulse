@@ -1,0 +1,266 @@
+name: studypulse
+
+x-backend-env: &backend-env
+  # Secure by default: 'production' enforces strong secrets, HTTPS cookies and object storage.
+  # For local experiments set FLASK_ENV=development in .env.
+  FLASK_ENV: ${FLASK_ENV:-production}
+  SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+  POSTGRES_USER: ${POSTGRES_USER:-study_planner}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  POSTGRES_DB: ${POSTGRES_DB:-study_planner_db}
+  POSTGRES_HOST: db
+  POSTGRES_PORT: 5432
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+  SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:?Set SUPERADMIN_EMAIL in .env}
+  SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD:?Set SUPERADMIN_PASSWORD in .env}
+  SUPERADMIN_NAME: ${SUPERADMIN_NAME:-StudyPulse System Administrator}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+  SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+  SESSION_COOKIE_SAMESITE: ${SESSION_COOKIE_SAMESITE:-Lax}
+  TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1}
+  TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+  RATELIMIT_STORAGE_URI: ${RATELIMIT_STORAGE_URI:-redis://:${REDIS_PASSWORD}@redis:6379/1}
+  RATELIMIT_LOGIN: ${RATELIMIT_LOGIN:-10 per minute;100 per hour}
+  RATELIMIT_REGISTER: ${RATELIMIT_REGISTER:-5 per minute;30 per hour}
+  RATELIMIT_RESET: ${RATELIMIT_RESET:-5 per minute;20 per hour}
+  RATELIMIT_DEFAULT: ${RATELIMIT_DEFAULT:-200 per minute}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+  EMAIL_REQUIRED_IN_PRODUCTION: ${EMAIL_REQUIRED_IN_PRODUCTION:-true}
+  EMAIL_OTP_TTL_MINUTES: ${EMAIL_OTP_TTL_MINUTES:-10}
+  EMAIL_OTP_RESEND_COOLDOWN_SECONDS: ${EMAIL_OTP_RESEND_COOLDOWN_SECONDS:-60}
+  EMAIL_OTP_MAX_ATTEMPTS: ${EMAIL_OTP_MAX_ATTEMPTS:-5}
+  EMAIL_MAX_ATTEMPTS: ${EMAIL_MAX_ATTEMPTS:-6}
+  BREVO_API_KEY: ${BREVO_API_KEY:-}
+  BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-no-reply@studypulse.app}
+  BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-StudyPulse}
+  MAIL_SERVER: ${MAIL_SERVER:-smtp.gmail.com}
+  MAIL_PORT: ${MAIL_PORT:-587}
+  MAIL_USE_TLS: ${MAIL_USE_TLS:-true}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_DEFAULT_SENDER: ${MAIL_DEFAULT_SENDER:-StudyPulse <no-reply@studypulse.app>}
+  GEO_RESTRICTION_MODE: ${GEO_RESTRICTION_MODE:-off}
+  GEO_TRUST_CF_HEADER: ${GEO_TRUST_CF_HEADER:-false}
+  GEO_ALLOWED_COUNTRY: ${GEO_ALLOWED_COUNTRY:-KE}
+  GEO_BYPASS_IPS: ${GEO_BYPASS_IPS:-127.0.0.1,::1}
+  GEO_FAIL_MODE: ${GEO_FAIL_MODE:-open}
+  VPN_CHECK_ENABLED: ${VPN_CHECK_ENABLED:-false}
+  VPN_CHECK_API_KEY: ${VPN_CHECK_API_KEY:-}
+  CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://:${REDIS_PASSWORD}@redis:6379/0}
+  CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://:${REDIS_PASSWORD}@redis:6379/2}
+  CELERY_TASK_ALWAYS_EAGER: ${CELERY_TASK_ALWAYS_EAGER:-false}
+  STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+  ALLOW_LOCAL_STORAGE: ${ALLOW_LOCAL_STORAGE:-false}
+  CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+  CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+  CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+  DARAJA_ENV: ${DARAJA_ENV:-sandbox}
+  DARAJA_CONSUMER_KEY: ${DARAJA_CONSUMER_KEY:-}
+  DARAJA_CONSUMER_SECRET: ${DARAJA_CONSUMER_SECRET:-}
+  DARAJA_SHORTCODE: ${DARAJA_SHORTCODE:-174379}
+  DARAJA_PASSKEY: ${DARAJA_PASSKEY:-}
+  DARAJA_CALLBACK_URL: ${DARAJA_CALLBACK_URL:-https://example.com/api/payments/callback}
+  # Long random string; Safaricom must be given the callback URL ending in this value.
+  DARAJA_CALLBACK_SECRET: ${DARAJA_CALLBACK_SECRET:-}
+  CRON_SECRET: ${CRON_SECRET:-}
+  DARAJA_CALLBACK_ALLOWED_IPS: ${DARAJA_CALLBACK_ALLOWED_IPS:-}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.1}
+  # Time zone used for study sessions, reminders and "today" (users enter local times).
+  APP_TIMEZONE: ${APP_TIMEZONE:-Africa/Nairobi}
+  PASSWORD_BREACH_CHECK: ${PASSWORD_BREACH_CHECK:-true}
+  GEO_CACHE_TTL_SECONDS: ${GEO_CACHE_TTL_SECONDS:-21600}
+  # Empty = built-in default URL (see backend/config.py).
+  GEO_API_URL: ${GEO_API_URL:-}
+  VPN_CHECK_API_URL: ${VPN_CHECK_API_URL:-}
+  # AI features (tutor, copilot, schedule refinement). Without AI_API_KEY they fall back to built-in guidance.
+  AI_ENABLED: ${AI_ENABLED:-true}
+  AI_API_KEY: ${AI_API_KEY:-}
+  AI_BASE_URL: ${AI_BASE_URL:-}
+  AI_MODEL: ${AI_MODEL:-}
+  # Optional: an embeddings model from the same provider turns on meaning-based search in the copilot.
+  AI_EMBEDDING_MODEL: ${AI_EMBEDDING_MODEL:-}
+  # "responses" = OpenAI's newer format; "chat" = /chat/completions (Gemini, Groq, DeepSeek, Mistral, Ollama ...)
+  AI_API_STYLE: ${AI_API_STYLE:-responses}
+  AI_FALLBACK_1_NAME: ${AI_FALLBACK_1_NAME:-}
+  AI_FALLBACK_1_BASE_URL: ${AI_FALLBACK_1_BASE_URL:-}
+  AI_FALLBACK_1_API_KEY: ${AI_FALLBACK_1_API_KEY:-}
+  AI_FALLBACK_1_MODEL: ${AI_FALLBACK_1_MODEL:-}
+  AI_FALLBACK_1_API_STYLE: ${AI_FALLBACK_1_API_STYLE:-chat}
+  AI_FALLBACK_2_NAME: ${AI_FALLBACK_2_NAME:-}
+  AI_FALLBACK_2_BASE_URL: ${AI_FALLBACK_2_BASE_URL:-}
+  AI_FALLBACK_2_API_KEY: ${AI_FALLBACK_2_API_KEY:-}
+  AI_FALLBACK_2_MODEL: ${AI_FALLBACK_2_MODEL:-}
+  AI_FALLBACK_2_API_STYLE: ${AI_FALLBACK_2_API_STYLE:-chat}
+  AI_FALLBACK_3_NAME: ${AI_FALLBACK_3_NAME:-}
+  AI_FALLBACK_3_BASE_URL: ${AI_FALLBACK_3_BASE_URL:-}
+  AI_FALLBACK_3_API_KEY: ${AI_FALLBACK_3_API_KEY:-}
+  AI_FALLBACK_3_MODEL: ${AI_FALLBACK_3_MODEL:-}
+  AI_FALLBACK_3_API_STYLE: ${AI_FALLBACK_3_API_STYLE:-chat}
+  AI_CHAT_TOKEN_PARAM: ${AI_CHAT_TOKEN_PARAM:-max_tokens}
+  SEMANTIC_MIN_SIMILARITY: ${SEMANTIC_MIN_SIMILARITY:-0.35}
+  AI_JUDGE_MAX_PER_SUBMISSION: ${AI_JUDGE_MAX_PER_SUBMISSION:-8}
+  OCR_ENABLED: ${OCR_ENABLED:-true}
+  OCR_MAX_PAGES: ${OCR_MAX_PAGES:-25}
+  OCR_LANGUAGE: ${OCR_LANGUAGE:-eng}
+  OCR_MIN_TEXT_CHARS: ${OCR_MIN_TEXT_CHARS:-40}
+  BACKUP_FOLDER: /app/backups
+  DB_BACKUP_FOLDER: /app/db-backups
+  BACKUP_ENCRYPTION_PASSPHRASE: ${BACKUP_ENCRYPTION_PASSPHRASE:-}
+  BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+  BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-studypulse-backups}
+  BACKUP_S3_SSE: ${BACKUP_S3_SSE:-AES256}
+  BACKUP_USE_PRIMARY_S3: ${BACKUP_USE_PRIMARY_S3:-false}
+  DB_BACKUP_RETENTION_DAYS: ${DB_BACKUP_RETENTION_DAYS:-30}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-study_planner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-study_planner_db}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # The password is written to a config file at start-up instead of being passed
+    # as a --requirepass argument, so it does not appear in `ps` or `docker inspect`
+    # command output. (A password is required: with protected mode on, sibling
+    # containers are refused without one.)
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    command: ["sh", "-c", "umask 077; printf 'requirepass %s\\n' \"$$REDIS_PASSWORD\" > /tmp/redis.conf; exec redis-server /tmp/redis.conf --appendonly yes --protected-mode yes"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    expose:
+      - "6379"
+    volumes:
+      - redisdata:/data
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    expose:
+      - "5000"
+    volumes:
+      - uploads:/app/uploads
+      - backupdata:/app/backups
+
+  backup:
+    build: ./backend
+    restart: unless-stopped
+    command: ["sh", "-c", "while true; do python backup_database.py || true; find /app/db-backups -type f -mtime +${DB_BACKUP_RETENTION_DAYS:-30} -delete; sleep 86400; done"]
+    environment:
+      <<: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+    # Database dumps live on a volume that ONLY this service mounts, so a
+    # compromised web/worker container cannot read or delete them.
+    volumes:
+      - dbbackups:/app/db-backups
+
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    command: ["celery", "-A", "celery_worker.celery", "worker", "--loglevel=warning", "--concurrency=2"]
+    environment:
+      <<: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/uploads
+      - backupdata:/app/backups
+
+  # Exactly ONE scheduler. Scaling the worker no longer duplicates scheduled jobs.
+  beat:
+    build: ./backend
+    restart: unless-stopped
+    command: ["celery", "-A", "celery_worker.celery", "beat", "--loglevel=warning", "--schedule=/tmp/celerybeat-schedule"]
+    environment:
+      <<: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      # Vite reads VITE_* vars at `npm run build` time and bakes the value
+      # into the compiled JS - a running container can never see or change
+      # it afterwards. This must be a build `args:` (which becomes a
+      # Dockerfile ARG available during the build), not `environment:`
+      # (which only sets the *running* nginx process's env and does
+      # nothing here, silently). Previously being under `environment:` here
+      # meant setting VITE_API_URL in .env had no effect at all - every
+      # build silently used the Dockerfile's own ARG default regardless.
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+  # Optional automatic HTTPS (Let's Encrypt). Enable with:
+  #   docker compose --profile tls up -d     (and set SITE_DOMAIN + TRUST_PROXY_HOPS=2 in .env)
+  # then stop publishing the frontend's port 5173 to the internet.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["tls"]
+    restart: unless-stopped
+    environment:
+      # Only used by the optional `tls` profile. It must have a default: compose reads EVERY
+      # service's settings even when the service is switched off, so a required value here
+      # would stop `docker compose up` for everyone who does not use HTTPS.
+      SITE_DOMAIN: ${SITE_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on:
+      - frontend
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
+  backupdata:
+  dbbackups:
+  caddydata:

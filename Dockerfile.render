@@ -1,0 +1,38 @@
+# One image that contains BOTH the React app and the Flask API (for hosts like Render
+# where a single web service is the cheapest setup). Build from the project root:
+#   docker build -f Dockerfile.render -t studypulse .
+
+# --- Stage 1: build the React app with Vite -----------------------------------------
+FROM node:20-alpine AS web
+WORKDIR /web
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+# VITE_API_URL is left unset on purpose: the app then calls /api on its own address.
+RUN npm run build
+
+# --- Stage 2: the Flask API, plus the built pages ------------------------------------
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+
+# libpq/gcc: PostgreSQL driver. tesseract/antiword/catdoc: reading scanned and old Word files.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq-dev postgresql-client gcc antiword catdoc tesseract-ocr tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
+
+COPY backend/ .
+COPY --from=web /web/dist /app/frontend_dist
+
+RUN mkdir -p /app/uploads /app/instance /app/backups \
+    && useradd --create-home --uid 10001 --shell /usr/sbin/nologin studypulse \
+    && chown -R studypulse:studypulse /app
+USER studypulse
+
+ENV SERVE_FRONTEND=true FRONTEND_DIST=/app/frontend_dist
+# Render supplies $PORT. One worker + several threads keeps memory low on small plans
+# (and makes the in-memory rate limiter correct, see ALLOW_MEMORY_RATELIMIT).
+CMD ["sh", "-c", "python startup.py && exec gunicorn --workers 1 --threads 4 --timeout 120 --graceful-timeout 30 --bind 0.0.0.0:${PORT:-5000} run:app"]

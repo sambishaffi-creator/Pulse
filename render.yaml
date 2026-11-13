@@ -1,0 +1,101 @@
+# Render "Blueprint": describes everything Render should create, so you do not click through
+# the dashboard. In Render: New > Blueprint > pick this repository.
+#
+# FIRST-DEPLOY (DEMO) SETUP. One web service that serves both the pages and the API (see
+# Dockerfile.render) plus a database that Render creates and connects for you. The only
+# things Render asks you to type are the admin e-mail and password.
+#
+# DEMO DEFAULTS, change before real students use it (the guide explains how):
+#   * EMAIL_REQUIRED_IN_PRODUCTION=false  -> no e-mail account needed yet, but sign-up codes and
+#                                            password resets cannot be sent.
+#   * STORAGE_BACKEND=local + ALLOW_LOCAL_STORAGE=true -> uploads live on the server's disk, which
+#                                            Render WIPES on every restart. Uploaded files will vanish.
+#   * The free database is deleted by Render about 30 days after creation.
+#
+# The site's own address is not needed: Render tells the app (RENDER_EXTERNAL_URL).
+
+databases:
+  - name: studypulse-db
+    plan: free                       # deleted after about 30 days; use Neon or a paid plan for real use
+    region: frankfurt
+    databaseName: studypulse
+    user: studypulse
+
+services:
+  - type: web
+    name: studypulse
+    runtime: docker
+    dockerfilePath: ./Dockerfile.render
+    dockerContext: .
+    plan: free                      # change to "starter" ($7/mo) to stop the 15-minute sleep
+    region: frankfurt               # keep the same region as the database
+    healthCheckPath: /api/health
+    envVars:
+      # --- mode and secrets (Render generates the random ones for you) ---
+      - key: FLASK_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: DARAJA_CALLBACK_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+
+      # --- database: Render creates it above and fills in the address ---
+      - key: DATABASE_URL
+        fromDatabase:
+          name: studypulse-db
+          property: connectionString
+
+      # --- the owner account created on first start (you type these two) ---
+      - key: SUPERADMIN_EMAIL
+        sync: false
+      - key: SUPERADMIN_PASSWORD
+        sync: false                 # at least 12 characters
+
+      # --- hosting facts ---
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: TRUST_PROXY_HOPS
+        value: "1"                  # Render's load balancer is one hop in front of the app
+      - key: ALLOW_MEMORY_RATELIMIT
+        value: "true"               # exactly one process runs, so in-memory limits are correct
+      - key: RATELIMIT_STORAGE_URI
+        value: memory://
+      - key: CELERY_TASK_ALWAYS_EAGER
+        value: "true"               # no worker on this plan: background work runs in the web process
+      - key: PROCESS_UPLOADS_IN_BACKGROUND
+        value: "true"               # answer the upload at once; process the notes in a background thread
+      - key: OCR_ENABLED
+        value: "false"              # scanned-PDF reading is too heavy for the free plan
+      - key: APP_TIMEZONE
+        value: Africa/Nairobi
+
+      # --- DEMO DEFAULTS (see the top of this file) ---
+      - key: EMAIL_REQUIRED_IN_PRODUCTION
+        value: "false"
+      - key: STORAGE_BACKEND
+        value: local
+      - key: ALLOW_LOCAL_STORAGE
+        value: "true"
+
+      # --- AI is off until you add its settings in the dashboard (see the guide, Part 2) ---
+      - key: AI_API_STYLE
+        value: chat
+      - key: DARAJA_ENV
+        value: sandbox
+
+# ---------------------------------------------------------------------------------------------
+# ADD THESE LATER in the service's Environment tab (they are not asked for on the first deploy):
+#   Real files:   STORAGE_BACKEND=s3, ALLOW_LOCAL_STORAGE removed, S3_BUCKET, S3_ENDPOINT_URL,
+#                 S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION=auto      (Cloudflare R2)
+#   Real e-mail:  EMAIL_PROVIDER=brevo_api, BREVO_API_KEY, BREVO_SENDER_EMAIL,
+#                 and remove EMAIL_REQUIRED_IN_PRODUCTION
+#   AI:           AI_ENABLED=true, AI_BASE_URL, AI_API_KEY, AI_MODEL, optional AI_EMBEDDING_MODEL
+#   AI backup:    optional AI_FALLBACK_1_*, AI_FALLBACK_2_* and AI_FALLBACK_3_* (NAME, BASE_URL, API_KEY, MODEL), tried in order if the primary fails
+#   M-Pesa:       DARAJA_CONSUMER_KEY, DARAJA_CONSUMER_SECRET, DARAJA_SHORTCODE, DARAJA_PASSKEY,
+#                 DARAJA_CALLBACK_URL  (https://<your address>/api/payments/callback)
+#   Custom domain: FRONTEND_URL and CORS_ORIGINS set to it (otherwise Render's own address is used)
+#   Optional:     TRUSTED_HOSTS (host names only)

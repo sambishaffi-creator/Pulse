@@ -1,0 +1,12 @@
+{
+  "name": "StudyPulse — Adaptive Study Planner",
+  "short_name": "StudyPulse",
+  "description": "A focused study planner that adapts to your availability, progress and practice.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07152f",
+  "theme_color": "#07152f",
+  "icons": [
+    { "src": "/studypulse-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
