@@ -64,16 +64,14 @@ describe('StudyPulseLogo', () => {
     document.querySelectorAll('.sp-layer').forEach((l) => { if (l.tagName === 'svg') expect(l).toHaveAttribute('aria-hidden', 'true') })
   })
 
-  it('leans towards the pointer on mouse, but not on touch or when animation is off', () => {
+  it('keeps the tile still: it does not lean towards the pointer or sway', () => {
     wrap(<StudyPulseLogo />)
-    const link = screen.getByRole('link', { name: 'StudyPulse home' })
     const tilt = document.querySelector('.sp-tilt')
-    link.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 200, clientY: 10, pointerType: 'touch' }))
-    expect(tilt.dataset.active).toBeUndefined()
-    cleanup()
-    wrap(<StudyPulseLogo animated={false} />)
     document.querySelector('.sp-logo').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 200, clientY: 10, pointerType: 'mouse' }))
-    expect(document.querySelector('.sp-tilt').dataset.active).toBeUndefined()
+    expect(tilt.dataset.active).toBeUndefined()
+    expect(tilt.style.getPropertyValue('--ry')).toBe('')
+    expect(CSS).not.toMatch(/\.sp-3d\{[^}]*animation:/)            // no autonomous sway of the tile
+    expect(CSS).not.toMatch(/sp-logo-sway/)
   })
 
   it('can be non-clickable and can be switched to still', () => {
@@ -85,17 +83,30 @@ describe('StudyPulseLogo', () => {
 })
 
 describe('logo styles', () => {
-  it('animates only the pulse wave pieces, in a looping keyframe set', () => {
-    expect(CSS).toMatch(/@keyframes sp-logo-sweep/)
-    expect(CSS).toMatch(/\.sp-sweep\{[^}]*animation:sp-logo-sweep[^}]*infinite/)
-    expect(CSS).toMatch(/\.sp-sweep\{[^}]*opacity:0/)               // at rest (no motion) the extra highlight is invisible
+  it('beats like a heart: lub-dub swell of the wave, a signal along the line, the end node pulses', () => {
+    expect(CSS).toMatch(/@keyframes sp-heartbeat/)
+    const beat = CSS.match(/@keyframes sp-heartbeat\{([\s\S]*?)\}\}/)[1]
+    expect(beat.match(/scale\(1,1\.\d+\)/g)).toHaveLength(2)    // two swells: lub and dub
+    expect(beat).not.toMatch(/scale\(1\.\d/)                      // taller, never wider: stays inside the tile
+    expect(CSS).toMatch(/\.sp-wavestack\{[^}]*animation:sp-heartbeat var\(--sp-beat\)[^}]*infinite/)
+    expect(CSS).toMatch(/\.sp-sweep\{[^}]*animation:sp-logo-sweep var\(--sp-beat\)[^}]*infinite/)
+    expect(CSS).toMatch(/\.sp-dot\{[^}]*animation:sp-logo-beat var\(--sp-beat\)/)
+    expect(CSS).toMatch(/\.sp-sweep\{[^}]*opacity:0/)                // at rest (no motion) the extra highlight is invisible
+    expect(CSS).toMatch(/--sp-beat:1\.3s/)                           // about 46 beats a minute: calm, but clearly alive
+  })
+
+  it('does not animate the tile or the wordmark', () => {
+    expect(CSS).not.toMatch(/\.sp-logo-text\{[^}]*animation/)
+    expect(CSS).not.toMatch(/\.sp-logo-mark\{[^}]*animation/)
+    expect(CSS).not.toMatch(/\.sp-tilt\{[^}]*animation/)
   })
 
   it('turns the motion off for the OS setting, the in-app switch and animated={false}', () => {
-    expect(CSS).toMatch(/@media\(prefers-reduced-motion:reduce\)\{\.sp-3d\{animation:none;[^}]*\}\.sp-wavestack,\.sp-sweep,\.sp-ring,\.sp-dot\{animation:none\}/)
-    expect(CSS).toMatch(/\[data-reduce-motion=true\] \.sp-3d/)
+    expect(CSS).toMatch(/@media\(prefers-reduced-motion:reduce\)\{\.sp-wavestack,\.sp-sweep,\.sp-ring,\.sp-dot\{animation:none\}\}/)
+    expect(CSS).toMatch(/\[data-reduce-motion=true\] \.sp-wavestack/)
     expect(CSS).toMatch(/\[data-reduce-motion=true\] \.sp-sweep/)
     expect(CSS).toMatch(/\.sp-logo--still \.sp-sweep/)
+    expect(CSS).toMatch(/\.sp-logo--still \.sp-wavestack/)
   })
 
   it('is fluid, keeps the icon square, and offers a 44px touch target', () => {

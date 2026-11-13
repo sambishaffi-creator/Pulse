@@ -46,7 +46,10 @@ def _generate_candidates(topic, upload_text, combined_text, structure, existing_
     from flask import current_app
     from app.services import ai_service
     from app.services.question_engine import generate_questions
-    if str(current_app.config.get("QUESTION_ENGINE", "ai")).lower() == "ai" and ai_service.enabled():
+    from app.models import User
+    semester = getattr(getattr(topic, "unit", None), "semester", None)
+    owner = db.session.get(User, semester.user_id) if semester is not None else None
+    if str(current_app.config.get("QUESTION_ENGINE", "ai")).lower() == "ai" and ai_service.enabled() and not ai_service.user_opted_out(owner):
         from app.services.ai_question_service import AIGenerationError, generate_ai_questions
         headings = [str(h.get("title", "")) for h in (structure.get("headings") or []) if h.get("title")]
         try:
@@ -191,6 +194,13 @@ def process_pdf_upload_task(self, upload_id: int):
                     if not exists:
                         db.session.add(ConceptEdge(from_concept_id=prior_concept.id, to_concept_id=concept.id, relation="follows", weight=0.5, confidence=0.45))
                 prior_concept = concept
+            db.session.flush()
+            try:   # TCCL: connect this document's concepts to related concepts in the student's other units
+                from app.services.v13_engine import link_user_concepts
+                link_user_concepts(topic.unit.semester.user_id, commit=False)
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception("cross-unit concept linking failed (non-fatal)")
             if artifact:
                 ContentChunk.query.filter_by(artifact_id=artifact.id).delete()
                 chunks = []

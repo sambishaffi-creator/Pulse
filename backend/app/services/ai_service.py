@@ -36,10 +36,26 @@ def primary_enabled():
     return bool(_cfg("AI_API_KEY")) and bool(_cfg("AI_MODEL")) and _switch_on()
 
 
+def _request_user():
+    from flask import g, has_request_context
+    return getattr(g, "current_user", None) if has_request_context() else None
+
+
+def user_opted_out(user=None):
+    """True when this student has chosen that none of their content may go to an external AI."""
+    user = user if user is not None else _request_user()
+    return bool(user is not None and getattr(user, "ai_processing_opt_out", False))
+
+
+def enabled_for(user=None):
+    """Like enabled(), but also respects the student's opt-out (use in background jobs with an explicit owner)."""
+    return bool(providers()) and not user_opted_out(user)
+
+
 def enabled():
     """AI is on when at least one provider (primary or a fallback) is fully configured. There is no built-in
     default model name: guessing one would silently send requests to a model that may not exist."""
-    return bool(providers())
+    return enabled_for()
 
 
 GEMINI_HOST = "generativelanguage.googleapis.com"
@@ -150,6 +166,8 @@ def _within_budget():
     """Count this call against the daily AI budget. False = over budget, so do not call the provider."""
     from flask import g, has_request_context
     from app.services import throttle
+    if user_opted_out():          # the ONE gate every outbound AI/embedding request passes through
+        return False
     total = int(_cfg("AI_DAILY_CALL_LIMIT", 0) or 0)
     per_user = int(_cfg("AI_DAILY_CALLS_PER_USER", 0) or 0)
     user = getattr(g, "current_user", None) if has_request_context() else None

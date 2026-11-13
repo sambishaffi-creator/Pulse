@@ -77,6 +77,9 @@ def _build_entries(user):
 
 def regenerate_schedule_for_user(user):
     """Shared regeneration path used by manual generation and post-quiz adaptation."""
+    from app.services.v13_engine import refresh_user_mastery
+    refresh_user_mastery(user.id)          # forgetting changes mastery with time; plan on today's numbers
+    recompute_priorities(user, persist=True)
     entries, units = _build_entries(user)
     topic_by_id = {t.id: t for u in units for t in u.topics}
     ScheduleEntry.query.filter_by(user_id=user.id, status="Pending").delete()
@@ -198,6 +201,7 @@ def regenerate_schedule_for_user(user):
             allocated_start_offset=start_offset, allocated_end_offset=end_offset,
             study_objective=objective, study_action=action, success_check=success_check,
             allocation_reason=reason, ai_planned=ai_planned, activity_type=activity_type, ai_confidence=ai_confidence, environment_plan=environment_plan,
+            scheduling_rationale=e.get("rationale"),
         )
         db.session.add(entry_obj)
         db.session.flush()

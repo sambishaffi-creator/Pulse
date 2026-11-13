@@ -387,6 +387,7 @@ class ConceptEdge(db.Model):
     weight = db.Column(db.Float, nullable=False, default=1.0)
     provenance_id = db.Column(db.Integer, nullable=True)
     confidence = db.Column(db.Float, nullable=False, default=0.5)
+    evidence = db.Column(db.JSON, nullable=True)   # e.g. {"method": "TCCL", "shared_terms": [...]}
     __table_args__ = (db.UniqueConstraint("from_concept_id", "to_concept_id", "relation", name="uq_concept_edge"),)
 
 
@@ -405,6 +406,7 @@ class LearnerState(db.Model):
     correct_count = db.Column(db.Integer, nullable=False, default=0)
     last_evidence_at = db.Column(db.DateTime, nullable=True)
     model_version = db.Column(db.String(40), nullable=False, default="v13.0")
+    mastery_detail = db.Column(db.JSON, nullable=True)   # DWRM+RAM breakdown: raw mastery, interval, stability, trend
     updated_at = db.Column(db.DateTime, default=utcnow, nullable=False)
     __table_args__ = (db.UniqueConstraint("user_id", "topic_id", name="uq_learner_state_user_topic"),)
 
@@ -613,3 +615,37 @@ class ResourceQuality(db.Model):
     quality_score = db.Column(db.Float, nullable=False, default=0.0)
     evidence = db.Column(db.JSON, nullable=False, default=dict)
     calculated_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+
+
+class PilotParticipant(db.Model):
+    """A student's explicit, withdrawable consent to take part in the learning-impact pilot."""
+    __tablename__ = "pilot_participants"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    cohort = db.Column(db.String(20), nullable=False, default="pilot")        # "pilot" (uses StudyPulse) or "control"
+    consent_version = db.Column(db.String(20), nullable=False)
+    consented_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+    withdrawn_at = db.Column(db.DateTime, nullable=True)
+
+
+class ExamResult(db.Model):
+    """The student's REAL exam result for a unit, with StudyPulse's state frozen at that moment so the
+    predictions can later be compared with what actually happened."""
+    __tablename__ = "exam_results"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    unit_id = db.Column(db.Integer, db.ForeignKey("units.id", ondelete="CASCADE"), nullable=False, index=True)
+    score_percent = db.Column(db.Float, nullable=False)
+    sat_on = db.Column(db.Date, nullable=False)
+    recorded_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+    # --- frozen at recording time ---
+    readiness_before = db.Column(db.Float, nullable=True)
+    readiness_low = db.Column(db.Float, nullable=True)
+    readiness_high = db.Column(db.Float, nullable=True)
+    mean_mastery_before = db.Column(db.Float, nullable=True)
+    risk_level_before = db.Column(db.String(12), nullable=True)
+    study_minutes = db.Column(db.Integer, nullable=True)
+    quizzes_taken = db.Column(db.Integer, nullable=True)
+    completion_rate = db.Column(db.Float, nullable=True)
+    readiness_first = db.Column(db.Float, nullable=True)       # earliest readiness snapshot, for learning gain
+    __table_args__ = (db.UniqueConstraint("user_id", "unit_id", name="uq_exam_result_user_unit"),)

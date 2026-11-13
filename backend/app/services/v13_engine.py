@@ -19,7 +19,8 @@ from app.feature_models import (
     CurriculumGap, ContentArtifact, ContentChunk, ResourceQuality,
     QuestionProvenance, EvidenceEvent, Concept, ConceptEdge,
 )
-from app.utils.time_utils import utcnow
+from app.utils.time_utils import utcnow, local_today
+from app.services import learning_core as lc
 
 MODEL_VERSION = "v13.0"
 
@@ -28,39 +29,64 @@ def clamp(v, lo=0.0, hi=100.0):
     return max(lo, min(hi, float(v)))
 
 
-def update_learner_state(user_id, topic_id, commit=True):
-    topic = db.session.get(Topic, topic_id)
-    if not topic:
-        return None
+def _session_evidence(user_id, topic_id, now):
+    """Evidence list (newest first) for DWRM: difficulty-adjusted quiz scores plus mock-exam results."""
     sessions = (QuizSession.query.filter_by(user_id=user_id, topic_id=topic_id)
                 .filter(QuizSession.score.isnot(None))
                 .order_by(QuizSession.session_date.desc()).limit(12).all())
-    scores = [float(s.score) for s in sessions]
-    mock_events = (EvidenceEvent.query.filter_by(user_id=user_id, topic_id=topic_id, event_type="mock_exam_result")
-                   .order_by(EvidenceEvent.occurred_at.desc()).limit(12).all())
-    if mock_events:   # merge quiz and mock-exam results by time, newest first
-        timed = [(s.session_date, float(s.score)) for s in sessions] + [(e.occurred_at, float(e.value)) for e in mock_events if e.value is not None]
-        scores = [v for _, v in sorted(timed, key=lambda t: t[0] or utcnow(), reverse=True)][:12]
+    by_session = {}
+    if sessions:
+        rows = (db.session.query(Response.quiz_session_id, Response.is_correct, Response.match_confidence, Question.difficulty_level)
+                .join(Question, Question.id == Response.question_id)
+                .filter(Response.quiz_session_id.in_([s.id for s in sessions])).all())
+        for sid, ok, conf, diff in rows:
+            conf = float(conf or 0)
+            credit = conf if conf > 0.3 else (1.0 if ok else 0.0)    # same partial-credit rule as the grader
+            by_session.setdefault(sid, []).append((credit, diff))
+    items = []
+    for s in sessions:
+        adjusted = lc.difficulty_adjusted_score(by_session.get(s.id, []))
+        n_q = len(s.question_ids or []) or len(by_session.get(s.id, [])) or 1
+        items.append((s.session_date, {"score": adjusted if adjusted is not None else float(s.score), "questions": n_q}))
+    for e in (EvidenceEvent.query.filter_by(user_id=user_id, topic_id=topic_id, event_type="mock_exam_result")
+              .order_by(EvidenceEvent.occurred_at.desc()).limit(12).all()):
+        if e.value is not None:
+            items.append((e.occurred_at, {"score": float(e.value), "questions": int((e.payload or {}).get("question_count", 10))}))
+    items.sort(key=lambda t: t[0] or now, reverse=True)
+    out = []
+    for when, item in items[:12]:
+        item["age_days"] = max(0.0, ((now - when).total_seconds() / 86400)) if when else 0.0
+        out.append(item)
+    return out, sessions
+
+
+def update_learner_state(user_id, topic_id, commit=True):
+    """Recompute one topic's learner state with DWRM + RAM (see learning_core) and keep the
+    legacy `Topic.mastery_score` equal to it, so there is exactly ONE mastery number."""
+    topic = db.session.get(Topic, topic_id)
+    if not topic:
+        return None
+    now = utcnow()
+    evidence, sessions = _session_evidence(user_id, topic_id, now)
     responses = (Response.query.join(QuizSession)
                  .filter(QuizSession.user_id == user_id, QuizSession.topic_id == topic_id)
                  .order_by(Response.id.desc()).limit(200).all())
     correct = sum(1 for r in responses if r.is_correct)
     attempts = len(responses)
     recent_accuracy = (100.0 * correct / attempts) if attempts else None
-    recent_speed = None
     timed = [s.time_taken_seconds / max(1, len(s.question_ids or [])) for s in sessions if s.time_taken_seconds]
-    if timed:
-        recent_speed = round(mean(timed), 2)
-    mastery = clamp(mean(scores[:6])) if scores else clamp(float(topic.mastery_score or 0))
-    if scores and len(scores) >= 2:
-        trend = scores[0] - mean(scores[1:])
-        mastery = clamp(mastery + trend * 0.25)
-    now = utcnow()
+    recent_speed = round(mean(timed), 2) if timed else None
+
     last_event = (EvidenceEvent.query.filter_by(user_id=user_id, topic_id=topic_id)
                   .filter(EvidenceEvent.source_type != "student")  # self-reported events must not reset decay
                   .order_by(EvidenceEvent.occurred_at.desc()).first())
-    age_days = ((now - last_event.occurred_at).total_seconds() / 86400) if last_event else 999
-    retention = clamp(100 * (0.5 ** (age_days / 14))) if age_days < 999 else 0.0
+    event_age = ((now - last_event.occurred_at).total_seconds() / 86400) if last_event else None
+    newest_age = evidence[0]["age_days"] if evidence else None
+    ages = [a for a in (event_age, newest_age) if a is not None]
+    est = lc.estimate_mastery(evidence, now_age_days=min(ages) if ages else None, fallback=float(topic.mastery_score or 0))
+    if not ages:
+        est["retention"] = 0.0      # no evidence at all: nothing is known to be retained
+
     calibration_rows = (ConfidenceCalibration.query.filter_by(user_id=user_id, topic_id=topic_id)
                         .order_by(ConfidenceCalibration.calculated_at.desc()).limit(10).all())
     bias = mean([r.bias for r in calibration_rows]) if calibration_rows else 0.0
@@ -68,20 +94,33 @@ def update_learner_state(user_id, topic_id, commit=True):
     if not state:
         state = LearnerState(user_id=user_id, topic_id=topic_id)
         db.session.add(state)
-    state.mastery_estimate = round(mastery, 2)
-    state.uncertainty = round(clamp(100 - min(100, len(scores) * 12)), 2) / 100
-    state.retention_estimate = round(retention, 2)
+    state.mastery_estimate = est["mastery"]
+    state.uncertainty = est["uncertainty"]
+    state.retention_estimate = round(100.0 * est["retention"], 2)
     state.confidence_bias = round(bias, 2)
     state.recent_accuracy = round(recent_accuracy, 2) if recent_accuracy is not None else None
     state.recent_speed = recent_speed
     state.attempt_count = attempts
     state.correct_count = correct
     state.last_evidence_at = last_event.occurred_at if last_event else None
-    state.model_version = MODEL_VERSION
+    state.model_version = lc.CORE_VERSION
+    state.mastery_detail = {k: est[k] for k in ("raw_mastery", "ci_low", "ci_high", "trend", "stability_days",
+                                                "n", "n_eff", "algorithm")} | {
+        "age_days": round(min(ages), 2) if ages else None}
     state.updated_at = now
+    topic.mastery_score = est["mastery"]          # single source of truth
     if commit:
         db.session.commit()
     return state
+
+
+def refresh_user_mastery(user_id, commit=True):
+    """Recompute every topic's mastery for a student (forgetting changes it with time)."""
+    topics = Topic.query.join(Unit).filter(Unit.semester.has(user_id=user_id)).all()
+    states = [update_learner_state(user_id, t.id, commit=False) for t in topics]
+    if commit:
+        db.session.commit()
+    return states
 
 
 def update_confidence_calibration(user_id, topic_id, predicted_rating, observed_score, commit=True):
@@ -167,6 +206,7 @@ def compute_readiness(user_id, unit_id, commit=True):
         return None
     states = [update_learner_state(user_id, t.id, commit=False) for t in unit.topics]
     states = [s for s in states if s]
+    low = high = None
     if not states:
         score, confidence = 0.0, 0.0
         gaps = ["No learner evidence exists for the unit."]
@@ -177,6 +217,15 @@ def compute_readiness(user_id, unit_id, commit=True):
         evidence_count = sum(s.attempt_count for s in states)
         confidence = min(1.0, evidence_count / max(10, len(states) * 10))
         gaps = [db.session.get(Topic, s.topic_id).topic_name for s in states if s.mastery_estimate < 70 or s.retention_estimate < 50]
+        # Range: the 95% interval of each topic's raw mastery, scaled by its forgetting factor.
+        lows, highs = [], []
+        for s in states:
+            d = s.mastery_detail or {}
+            raw = float(d.get("raw_mastery") or 0)
+            ratio = (s.mastery_estimate / raw) if raw > 0 else 1.0
+            lows.append(float(d.get("ci_low", 0.0)) * ratio)
+            highs.append(float(d.get("ci_high", 100.0)) * ratio)
+        low, high = sum(lows) / len(lows), sum(highs) / len(highs)
     limitations = []
     if confidence < 0.5:
         limitations.append("Readiness is provisional because assessment evidence is limited.")
@@ -189,7 +238,9 @@ def compute_readiness(user_id, unit_id, commit=True):
         return previous
     snapshot = ReadinessSnapshot(user_id=user_id, unit_id=unit_id, readiness_score=round(clamp(score), 2),
                                  confidence=round(confidence, 3),
-                                 evidence={"topic_count": len(states), "exam_date": unit.exam_date.isoformat() if unit.exam_date else None},
+                                 evidence={"topic_count": len(states), "exam_date": unit.exam_date.isoformat() if unit.exam_date else None,
+                                           "range": {"low": round(clamp(low), 2), "high": round(clamp(high), 2)} if low is not None else None,
+                                           "algorithm": "DWRM+RAM", "core_version": lc.CORE_VERSION},
                                  gaps=gaps, limitations=limitations)
     db.session.add(snapshot)
     if commit:
@@ -202,53 +253,77 @@ def create_mock_exam(user_id, unit_id, mode="personalized", duration_minutes=60,
     return _create(user_id, unit_id, mode, duration_minutes, count)
 
 
-_WHATIF_TAU_MINUTES = 240.0     # study time over which a topic's gap closes by ~63% (at efficiency 1)
-_WHATIF_EFFICIENCY = 0.5        # assumed share of study time that converts into mastery
+def learning_observations(user_id):
+    """(mastery_before, mastery_after, minutes_studied) for each 'quiz -> study -> quiz' interval
+    on any of the student's topics.  Study minutes are the completed schedule entries that fall
+    between the two quizzes.  Used by LR-SGP to measure this student's own learning speed."""
+    obs = []
+    topics = Topic.query.join(Unit).filter(Unit.semester.has(user_id=user_id)).all()
+    for t in topics:
+        quizzes = (QuizSession.query.filter_by(user_id=user_id, topic_id=t.id).filter(QuizSession.score.isnot(None))
+                   .order_by(QuizSession.session_date.asc()).all())
+        if len(quizzes) < 2:
+            continue
+        done = ScheduleEntry.query.filter_by(user_id=user_id, topic_id=t.id, status="Completed").all()
+        for q0, q1 in zip(quizzes, quizzes[1:]):
+            d0, d1 = q0.session_date.date(), q1.session_date.date()
+            minutes = sum((x.actual_duration_seconds / 60.0) if x.actual_duration_seconds else float(x.duration_minutes or 0)
+                          for x in done if d0 <= x.scheduled_date <= d1)
+            obs.append((float(q0.score), float(q1.score), minutes))
+    return obs
 
 
-def _project_topics(masteries, extra_minutes):
-    """Spend `extra_minutes` on the topics with the most room to improve (weighted by
-    their gap), with diminishing returns inside each topic."""
-    gaps = [max(0.0, 100.0 - m) for m in masteries]
-    total_gap = sum(gaps) or 1.0
-    projected = []
-    for m, gap in zip(masteries, gaps):
-        minutes = extra_minutes * gap / total_gap
-        projected.append(m + gap * _WHATIF_EFFICIENCY * (1 - math.exp(-minutes / _WHATIF_TAU_MINUTES)))
-    return projected
+def completion_counts(user_id):
+    rows = (db.session.query(ScheduleEntry.status, func.count(ScheduleEntry.id))
+            .filter(ScheduleEntry.user_id == user_id, ScheduleEntry.status.in_(("Completed", "Missed")))
+            .group_by(ScheduleEntry.status).all())
+    counts = dict(rows)
+    return counts.get("Completed", 0), counts.get("Missed", 0)
 
 
 def readiness_projection(user_id, unit_id, extra_minutes=0, target_score=None):
+    """LR-SGP + ESB what-if: what happens to readiness if the student studies `extra_minutes` more?
+
+    Uses this student's own learning rate and completion rate (shrunk towards sensible priors),
+    spends time where the gaps are, saturates per topic, and returns a low/expected/high band
+    that narrows as evidence accumulates."""
     snapshot = compute_readiness(user_id, unit_id, commit=False)
     base = float(snapshot.readiness_score) if snapshot else 0.0
+    unit = db.session.get(Unit, unit_id)
     topics = Topic.query.filter_by(unit_id=unit_id).all()
     states = {s.topic_id: s for s in LearnerState.query.filter_by(user_id=user_id).all()}
     masteries = [float(states[t.id].mastery_estimate) if t.id in states else 0.0 for t in topics]
+    details = [(states[t.id].mastery_detail or {}) if t.id in states else {} for t in topics]
     extra_minutes = max(0, int(extra_minutes))
-    if masteries:
-        projected_each = _project_topics(masteries, extra_minutes)
-        projected = clamp(sum(projected_each) / len(projected_each))
-    else:
-        projected_each, projected = [], base
-    minutes_needed = None
-    if target_score is not None and masteries:
-        if sum(masteries) / len(masteries) >= target_score:
-            minutes_needed = 0
-        else:
-            for minutes in range(0, 6001, 30):      # up to 100 hours
-                if clamp(sum(_project_topics(masteries, minutes)) / len(masteries)) >= target_score:
-                    minutes_needed = minutes
-                    break
-    return {"baseline": round(base, 2), "projected": round(projected, 2),
-            "extra_minutes": extra_minutes, "target_score": target_score, "minutes_needed_for_target": minutes_needed,
-            "per_topic": [{"topic_id": t.id, "topic_name": t.topic_name, "mastery": round(m, 1), "projected": round(p, 1)}
-                          for t, m, p in zip(topics, masteries, projected_each)],
-            "model": "diminishing-returns planning heuristic (not fitted to real outcomes)",
-            "assumptions": [f"Extra time goes to the topics with the biggest gaps.",
-                            f"About {int(_WHATIF_EFFICIENCY * 100)}% of study time converts into mastery, with diminishing returns "
-                            f"(time constant {int(_WHATIF_TAU_MINUTES)} minutes per topic)."],
+
+    rate = lc.estimate_learning_rate(learning_observations(user_id))
+    done, missed = completion_counts(user_id)
+    completion = lc.estimate_completion_rate(done, missed)
+    days = max(0, (unit.exam_date - local_today()).days) if unit and unit.exam_date else None
+    proj = lc.project_readiness(
+        masteries, extra_minutes, rate, completion,
+        stabilities=[d.get("stability_days", lc.STABILITY_BASE_DAYS) for d in details],
+        ages_days=[d.get("age_days") if d.get("age_days") is not None else 0.0 for d in details],
+        days_to_exam=days)
+    needed = lc.minutes_needed(masteries, target_score, rate, completion) if target_score is not None else None
+    return {"baseline": round(base, 2), "projected": proj["expected"], "extra_minutes": extra_minutes,
+            "range": {"low": proj["low"], "high": proj["high"]},
+            "no_study_forecast": proj["no_study_forecast"], "days_to_exam": days,
+            "target_score": target_score, "minutes_needed_for_target": needed,
+            "learning_rate": {"per_minute": round(rate["k"], 6), "personalised": rate["personalised"],
+                              "observations": rate["n_observations"]},
+            "completion_rate": round(completion, 3),
+            "per_topic": [{"topic_id": t.id, "topic_name": t.topic_name, "mastery": round(m, 1), "projected": p}
+                          for t, m, p in zip(topics, masteries, proj["per_topic"])],
+            "model": "LR-SGP + ESB: learning-rate saturating growth projection with an evidence-scaled scenario band",
+            "assumptions": [
+                "Extra time goes to the topics with the biggest gaps, with diminishing returns inside each topic.",
+                ("Your own learning speed was measured from %d quiz-to-quiz interval(s)." % rate["n_observations"]) if rate["personalised"]
+                else "No quiz-study-quiz history yet, so a typical learning speed is assumed.",
+                f"About {round(completion * 100)}% of planned sessions are assumed to be completed, based on your history.",
+            ],
             "limitations": ["Projection is a planning estimate, not a prediction of the exam result.",
-                            "The learning-rate assumptions are generic and have not been calibrated to this student."]}
+                            "The band narrows as you complete more quizzes after studying."]}
 
 
 _STOPWORDS = {"the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "is", "are", "was", "were", "what", "why",
@@ -354,3 +429,37 @@ def grounded_copilot(user_id, question, topic_id=None, mode="tutor"):
             "source_fragment_ids": [f.id for f in fragments],
             "search": "words and meaning" if used_meaning else "words only",
             "limitations": ["Confidence reflects how well your material matches the question, not factual certainty."]}
+
+
+def link_user_concepts(user_id, commit=True):
+    """Rebuild this student's cross-unit concept links (TCCL, see concept_linker).  Idempotent."""
+    from app.services import concept_linker as cl
+    from app.feature_models import SourceFragment
+    from app.models import DocumentUpload
+    rows = (db.session.query(Concept, Topic).join(Topic, Topic.id == Concept.topic_id).join(Unit, Unit.id == Topic.unit_id)
+            .filter(Unit.semester.has(user_id=user_id)).all())
+    if not rows:
+        return []
+    by_section = {}
+    for f in (SourceFragment.query.join(DocumentUpload, DocumentUpload.id == SourceFragment.document_id)
+              .filter(DocumentUpload.topic_id.in_({t.id for _, t in rows})).all()):
+        by_section.setdefault(f.section_id, []).append(f.text or "")
+    items = []
+    for concept, topic in rows:
+        section_id = None
+        parts = (concept.concept_key or "").split(":")
+        if len(parts) == 3 and parts[0] == "section" and parts[2].isdigit():
+            section_id = int(parts[2])
+        text = " ".join(by_section.get(section_id, []))[:4000]
+        items.append({"id": concept.id, "unit_id": topic.unit_id, "title": concept.title, "text": text})
+    links = cl.link_concepts(items)
+    ids = [i["id"] for i in items]
+    ConceptEdge.query.filter(ConceptEdge.relation == cl.RELATION,
+                             ConceptEdge.from_concept_id.in_(ids)).delete(synchronize_session=False)
+    for link in links:
+        db.session.add(ConceptEdge(from_concept_id=min(link["a"], link["b"]), to_concept_id=max(link["a"], link["b"]),
+                                   relation=cl.RELATION, weight=link["similarity"], confidence=link["similarity"],
+                                   evidence={"method": "TCCL", "shared_terms": link["shared_terms"], "core_version": lc.CORE_VERSION}))
+    if commit:
+        db.session.commit()
+    return links

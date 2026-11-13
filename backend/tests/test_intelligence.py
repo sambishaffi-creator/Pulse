@@ -64,7 +64,8 @@ class TestOverviewAndRisk:
         build_academic(db, student_user, mastery=30, exam_in_days=5)
         first = client.get("/api/intelligence/overview", headers=auth_headers(student_user)).get_json()
         assert first["risk"][0]["level"] == "high"
-        assert "Low topic mastery" in first["risk"][0]["reasons"]
+        assert any("Low mastery" in r for r in first["risk"][0]["reasons"])
+        assert first["risk"][0]["algorithm"] == "MSRI" and set(first["risk"][0]["factors"]) >= {"mastery_gap", "exam_pressure"}
         client.get("/api/intelligence/overview", headers=auth_headers(student_user))
         from app.feature_models import RiskSnapshot
         # Snapshots are throttled to one per hour per unit.

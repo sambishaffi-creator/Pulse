@@ -103,38 +103,21 @@ def _schedule_counts(user_id):
     return counts.get("Pending", 0), counts.get("Missed", 0)
 
 
-def _risk(unit, pending, missed):
-    """Exam-readiness risk for one unit.
+def _risk(unit, pending, missed, user=None):
+    """Exam-readiness risk for one unit using MSRI (Multi-Signal Risk Index, see learning_core).
 
-    pending/missed are per-*user* counts, so callers compute them once (see
-    _schedule_counts) and pass them in rather than this function re-querying
-    them for every unit.
+    With `user` it uses every signal (per-unit missed sessions, priority pressure, forgetting,
+    quiz speed, calibration, engagement, workload).  Without it (institution dashboard) it uses a
+    query-free approximation.  Returns (score, level, reasons, mastery) like the old rule.
     """
-    topics = unit.topics or []
-    mastery = sum(float(t.mastery_score or 0) for t in topics) / max(1, len(topics))
-    upcoming = max(0, (unit.exam_date - local_today()).days) if unit.exam_date else 999
-    reasons = []
-    score = 0.0
-    if mastery < 50:
-        score += 45
-        reasons.append("Low topic mastery")
-    elif mastery < 70:
-        score += 25
-        reasons.append("Mastery below target")
-    if upcoming <= 14:
-        score += 25
-        reasons.append("Exam is within 14 days")
-    elif upcoming <= 30:
-        score += 12
-        reasons.append("Exam is approaching")
-    if missed >= 3:
-        score += 15
-        reasons.append("Multiple missed study sessions")
-    if pending == 0 and topics:
-        score += 10
-        reasons.append("No pending adaptive sessions")
-    level = "high" if score >= 60 else "moderate" if score >= 30 else "low"
-    return round(min(score, 100), 1), level, reasons, round(mastery, 1)
+    from app.services.risk_service import compute_unit_risk, compute_unit_risk_light
+    r = compute_unit_risk(user, unit) if user is not None else compute_unit_risk_light(unit, pending, missed)
+    return r["score"], r["level"], r["reasons"], r["mastery"]
+
+
+def _risk_full(user, unit):
+    from app.services.risk_service import compute_unit_risk
+    return compute_unit_risk(user, unit)
 
 
 def _ensure_review(user, topic):
@@ -177,7 +160,8 @@ def overview():
 
     risks = []
     for unit in units:
-        score, level, reasons, mastery = _risk(unit, pending, missed)
+        full = _risk_full(user, unit)
+        score, level, reasons, mastery = full["score"], full["level"], full["reasons"], full["mastery"]
         risks.append({
             "unit_id": unit.id,
             "unit_name": unit.unit_name,
@@ -185,6 +169,8 @@ def overview():
             "level": level,
             "mastery": mastery,
             "reasons": reasons,
+            "factors": full["factors"],
+            "algorithm": full["algorithm"],
             "exam_date": unit.exam_date.isoformat(),
         })
         snap = latest.get(unit.id)
@@ -294,14 +280,17 @@ def risk():
     pending, missed = _schedule_counts(user.id)
     out = []
     for unit in _owned_units_query(user.id).options(joinedload(Unit.topics)).all():
-        score, level, reasons, mastery = _risk(unit, pending, missed)
+        full = _risk_full(user, unit)
         out.append({
             "unit_id": unit.id,
             "unit_name": unit.unit_name,
-            "score": score,
-            "level": level,
-            "mastery": mastery,
-            "reasons": reasons,
+            "score": full["score"],
+            "level": full["level"],
+            "mastery": full["mastery"],
+            "reasons": full["reasons"],
+            "factors": full["factors"],
+            "weights": full["weights"],
+            "algorithm": full["algorithm"],
         })
     return jsonify({"risk": out})
 
@@ -1093,7 +1082,7 @@ def export_data():
     signed-in student, as JSON."""
     from app.models import (Semester, Unit, Topic, QuizSession, ScheduleEntry, AvailabilityWindow, UnavailablePeriod,
                             Notification, Subscription, Payment, IssueReport, DocumentUpload, ReportLog)
-    from app.feature_models import EvidenceEvent, LearnerState, ReadinessSnapshot
+    from app.feature_models import EvidenceEvent, LearnerState, ReadinessSnapshot, ExamResult, PilotParticipant
     user = g.current_user
     uid = user.id
     owned_topics = (Topic.query.join(Unit, Topic.unit_id == Unit.id).join(Semester, Unit.semester_id == Semester.id)
@@ -1119,6 +1108,8 @@ def export_data():
         "evidence_events": _export_rows(EvidenceEvent.query.filter_by(user_id=uid)),
         "learner_states": _export_rows(LearnerState.query.filter_by(user_id=uid)),
         "readiness_snapshots": _export_rows(ReadinessSnapshot.query.filter_by(user_id=uid)),
+        "exam_results": _export_rows(ExamResult.query.filter_by(user_id=uid)),
+        "pilot_participation": _export_rows(PilotParticipant.query.filter_by(user_id=uid)),
         "goals": [_goal_dict(x) for x in AcademicGoal.query.filter_by(user_id=uid).all()],
         "portfolio": [
             {"title": x.title, "type": x.item_type, "description": x.description, "skills": x.skills}

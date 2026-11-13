@@ -20,25 +20,54 @@ _STOPWORDS = {
 # terms. This lets the fuzzy grader recognise that "quick" ~= "fast" or
 # "mistake" ~= "error" without needing any ML model. It is intentionally
 # small and transparent - a real deployment could extend it per-unit.
-SYNONYMS = {
-    "fast": {"quick", "rapid", "speedy"},
-    "quick": {"fast", "rapid", "speedy"},
-    "error": {"mistake", "fault", "bug"},
-    "mistake": {"error", "fault"},
-    "big": {"large", "huge"},
-    "large": {"big", "huge"},
-    "small": {"tiny", "little"},
-    "duplicate": {"redundant", "repeated", "copy"},
-    "redundancy": {"duplication", "repetition"},
-    "process": {"procedure", "method"},
-    "method": {"process", "procedure", "technique"},
-    "store": {"save", "persist", "retain"},
-    "retrieve": {"fetch", "get", "obtain"},
-    "connection": {"link", "session"},
-    "structure": {"arrangement", "organisation", "organization"},
-    "organise": {"organize", "arrange", "structure"},
-    "organize": {"organise", "arrange", "structure"},
-}
+_SYNONYM_GROUPS = [
+    # general academic wording
+    {"fast", "quick", "rapid", "speedy"}, {"error", "mistake", "fault", "flaw"}, {"big", "large", "huge"},
+    {"small", "tiny", "little"}, {"duplicate", "redundant", "repeated", "copy"}, {"redundancy", "duplication", "repetition"},
+    {"process", "procedure", "method", "technique"}, {"store", "save", "persist", "retain", "keep"},
+    {"retrieve", "fetch", "get", "obtain", "access"}, {"structure", "arrangement", "organisation", "organization"},
+    {"organise", "organize", "arrange"}, {"show", "display", "present", "exhibit"}, {"use", "utilise", "utilize", "employ"},
+    {"help", "assist", "support", "aid"}, {"begin", "start", "initiate", "commence"}, {"end", "finish", "terminate", "complete"},
+    {"make", "create", "produce", "generate", "build"}, {"change", "modify", "alter", "update", "amend"},
+    {"remove", "delete", "erase", "eliminate"}, {"check", "verify", "validate", "confirm"}, {"need", "require"},
+    {"important", "essential", "vital", "crucial", "key"}, {"main", "primary", "principal", "chief"},
+    {"part", "component", "element", "section", "portion"}, {"goal", "aim", "objective", "purpose", "target"},
+    {"result", "outcome", "output", "consequence"}, {"cause", "reason", "source"}, {"benefit", "advantage", "merit"},
+    {"drawback", "disadvantage", "limitation", "weakness"}, {"increase", "grow", "rise", "expand"},
+    {"decrease", "reduce", "shrink", "decline", "lower"}, {"example", "instance", "illustration"},
+    {"describe", "explain", "outline", "define"}, {"group", "set", "collection", "cluster"},
+    {"rule", "regulation", "policy", "principle"}, {"fix", "repair", "correct", "resolve"},
+    {"manage", "control", "administer", "oversee"}, {"plan", "design", "scheme", "blueprint"},
+    {"test", "examine", "assess", "evaluate"}, {"link", "connection", "relationship", "association"},
+    {"unique", "distinct", "individual", "one-of-a-kind"}, {"whole", "entire", "complete", "full"},
+    {"often", "frequently", "commonly", "regularly"}, {"quickly", "rapidly", "swiftly"},
+    {"smart", "intelligent", "clever"}, {"cheap", "inexpensive", "affordable", "low-cost"},
+    {"safe", "secure", "protected"}, {"danger", "risk", "hazard", "threat"},
+    # computing / information systems vocabulary
+    {"database", "databank", "data-store"}, {"table", "relation", "entity"}, {"row", "record", "tuple"},
+    {"column", "field", "attribute"}, {"program", "software", "application", "app"}, {"computer", "machine", "pc"},
+    {"network", "net", "web"}, {"user", "client", "end-user", "customer"}, {"server", "host"},
+    {"code", "source", "script"}, {"bug", "defect", "glitch"}, {"memory", "storage", "ram"},
+    {"password", "passcode", "credential"}, {"encrypt", "encode", "cipher", "scramble"},
+    {"requirement", "specification", "need"}, {"stakeholder", "interested-party"}, {"model", "representation", "abstraction"},
+    {"diagram", "chart", "figure", "graph"}, {"interface", "ui", "front-end"}, {"login", "sign-in", "logon", "authenticate"},
+    {"backup", "copy", "archive"}, {"query", "request", "search"}, {"integrity", "consistency", "accuracy"},
+    {"constraint", "restriction", "limitation"}, {"relationship", "association", "link"}, {"entity", "object", "thing"},
+    # business / management vocabulary
+    {"profit", "gain", "earnings", "surplus"}, {"loss", "deficit"}, {"customer", "client", "buyer", "consumer"},
+    {"employee", "worker", "staff"}, {"manager", "supervisor", "head"}, {"market", "marketplace"}, {"cost", "expense", "price"},
+    {"strategy", "approach", "tactic"}, {"company", "firm", "business", "organisation", "organization", "enterprise"},
+    # sciences
+    {"cell", "unit"}, {"energy", "power"}, {"heat", "thermal", "warmth"}, {"speed", "velocity", "pace"},
+    {"force", "push", "pull"}, {"mass", "weight"}, {"matter", "substance", "material"}, {"organism", "creature", "being"},
+]
+
+SYNONYMS = {}
+for _group in _SYNONYM_GROUPS:
+    for _w in _group:
+        SYNONYMS.setdefault(_w, set()).update(_group - {_w})
+# "connection" also means a session in networking; keep the original asymmetric entry
+SYNONYMS.setdefault("connection", set()).add("session")
 
 
 # Lets the grader treat "four", "4", and "4th" as the same answer - this

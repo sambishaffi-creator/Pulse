@@ -5,8 +5,10 @@ The scheduler remains intentionally rule-based/fuzzy: no trained ML model or
 LLM is used. Exact availability is handled by a greedy bin-packing heuristic
 and topic urgency is still computed by the existing fuzzy inference engine.
 """
+import math
 from datetime import date, datetime, time, timedelta
 from app.services.fuzzy_logic import triangular, trapezoidal, centroid_defuzzify
+from app.services import learning_core as lc
 
 _DIFFICULTY_SCORE = {"Low": 20, "Medium": 55, "High": 90}
 MIN_SESSION_MINUTES = 20
@@ -71,11 +73,9 @@ def compute_sessions_per_week(mastery: float, days_to_exam: int, difficulty_leve
 def generate_timetable_for_units(units, available_hours_per_day: float, session_minutes=45, weeks=1, mastery_threshold: float = 70.0):
     """Legacy flat-hours fallback retained for students without windows."""
     today = local_today()
-    weekly_demand = []
-    for u in units:
-        days_to_exam = (u["exam_date"] - today).days
-        spw = compute_sessions_per_week(u["mastery"], days_to_exam, u["difficulty_level"], mastery_threshold)
-        weekly_demand.append((u, spw))
+    rows = lc.allocate_demand([{**u, "name": u.get("topic_name")} for u in units], compute_sessions_per_week, today, mastery_threshold)
+    weekly_demand = [(u, row["weekly_sessions"]) for u, row in zip(units, rows)]
+    row_by_topic = {u["topic_id"]: row for u, row in zip(units, rows)}
 
     total_minutes_needed = sum(spw * session_minutes for _, spw in weekly_demand) * weeks
     available_minutes = available_hours_per_day * 60 * 7 * weeks
@@ -92,8 +92,53 @@ def generate_timetable_for_units(units, available_hours_per_day: float, session_
                     "topic_id": u["topic_id"],
                     "scheduled_date": today + timedelta(days=offset_days + 1),
                     "duration_minutes": session_minutes,
+                    "rationale": _rationale(row_by_topic[u["topic_id"]], u, scaled_sessions, scale),
                 })
     return entries
+
+
+def _rationale(row, unit, planned_sessions, scale=1.0):
+    """The 'why this time' record stored with every timetable slot (GPDW arithmetic + sentence)."""
+    text = lc.explain_slot(row, priority_score=unit.get("priority_score"))
+    text += f" Planned: {planned_sessions} session(s) this period."
+    if scale < 0.999:
+        text += f" Your free time is less than the total demand, so every topic was scaled to {scale * 100:.0f}% and shares were rounded to whole sessions."
+    return {**row, "name": unit.get("topic_name"), "sessions_planned_this_week": planned_sessions,
+            "time_scale": round(scale, 3), "text": text, "core_version": lc.CORE_VERSION}
+
+
+def _allocate_sessions(demand, capacity_sessions):
+    """Turn each topic's fractional demand into whole sessions with the LARGEST-REMAINDER method.
+
+    Rounding every topic separately (and again after scaling to the free time) erases real differences:
+    3.8 vs 5.3 sessions can both become 4.  Largest remainder keeps the total fixed and gives every topic
+    its floor first, then hands the leftover sessions to the biggest fractional parts (ties: higher priority).
+    Returns the scale applied (1.0 when everything fits).
+    """
+    total = sum(d["fractional"] for d in demand)
+    if total <= 0:
+        return 1.0
+    target = int(min(round(total), math.floor(capacity_sessions + 1e-9)))
+    scale = min(1.0, capacity_sessions / total)
+    ideal = [d["fractional"] * scale for d in demand]
+    floors = [int(math.floor(x + 1e-9)) for x in ideal]
+    leftover = max(0, target - sum(floors))
+    order = sorted(range(len(demand)), key=lambda i: (-(ideal[i] - floors[i]), i))
+    for i in order[:leftover]:
+        if ideal[i] > 0:
+            floors[i] += 1
+    # a topic with meaningful demand keeps at least one session when there is room for one each
+    wanting = [i for i, d in enumerate(demand) if d["fractional"] >= 0.5]
+    if target >= len(wanting):
+        for i in wanting:
+            if floors[i] == 0:
+                donor = max(range(len(demand)), key=lambda j: floors[j])
+                if floors[donor] > 1:
+                    floors[donor] -= 1
+                    floors[i] = 1
+    for d, n in zip(demand, floors):
+        d["remaining"] = n
+    return scale
 
 
 def _overlaps(start_dt, end_dt, blackout_start, blackout_end):
@@ -162,29 +207,24 @@ def generate_timetable_from_availability(units, availability_windows, unavailabl
         return []
 
     today = local_today()
+    rows = lc.allocate_demand([{**u, "name": u.get("topic_name")} for u in units], compute_sessions_per_week, today, mastery_threshold)
     demand = []
-    for unit in units:
-        days_to_exam = (unit["exam_date"] - today).days
-        spw = compute_sessions_per_week(unit["mastery"], days_to_exam, unit["difficulty_level"], mastery_threshold)
-        raw_sessions = max(1, round(spw * weeks)) if spw >= 0.5 else 0
-        demand.append({"unit": unit, "remaining": raw_sessions, "priority_score": float(unit.get("priority_score", 0) or 0)})
-    # V13: highest evidence-based priority gets first access to scarce time.
+    for unit, row in zip(units, rows):
+        spw = row["weekly_sessions"]
+        fractional = spw * weeks if spw >= 0.5 else 0.0            # sessions this topic deserves over the period
+        demand.append({"unit": unit, "row": row, "fractional": fractional, "remaining": 0,
+                       "priority_score": float(unit.get("priority_score", 0) or 0)})
+    # V13: highest evidence-based priority gets first access to scarce time (and wins remainder ties below).
     demand.sort(key=lambda d: (-d["priority_score"], d["unit"].get("exam_date")))
 
     total_slot_minutes = sum(s["minutes"] for s in slots)
-    raw_minutes = sum(d["remaining"] * session_minutes for d in demand)
-    scale = total_slot_minutes / raw_minutes if raw_minutes > total_slot_minutes and raw_minutes else 1.0
+    scale = _allocate_sessions(demand, total_slot_minutes / float(session_minutes))
     for d in demand:
-        d["remaining"] = round(d["remaining"] * scale)
-    # Preserve at least one session for a topic that had meaningful demand
-    # when there is enough overall capacity for it.
-    for d in demand:
-        if d["remaining"] == 0 and raw_minutes <= total_slot_minutes and d["unit"]:
-            d["remaining"] = 1
-
+        d["planned"] = d["remaining"]
     demand = [d for d in demand if d["remaining"] > 0]
     entries = []
     cycle_index = 0
+    topics_by_day = {}
     for slot in slots:
         available = slot["minutes"]
         while available >= MIN_SESSION_MINUTES and demand:
@@ -194,13 +234,22 @@ def generate_timetable_from_availability(units, availability_windows, unavailabl
                 cycle_index %= len(demand)
             # Skip units whose exam is on or before this slot's day: revising after
             # the exam is useless. If no unit is still eligible, the slot stays empty.
-            eligible = None
+            # Spacing (idea adopted from the ChatGPT prototype): prefer a topic that has not already had a
+            # session today, so a day mixes topics. If every topic still wanting time was already used today
+            # the same topic may repeat, so spacing never reduces the number of sessions placed.
+            used_today = topics_by_day.setdefault(slot["date"], set())
+            eligible = fallback = None
             for step in range(len(demand)):
                 j = (cycle_index + step) % len(demand)
                 exam_day = demand[j]["unit"].get("exam_date")
                 if exam_day is None or slot["date"] < exam_day:
-                    eligible = j
-                    break
+                    if fallback is None:
+                        fallback = j
+                    if demand[j]["unit"]["topic_id"] not in used_today:
+                        eligible = j
+                        break
+            if eligible is None:
+                eligible = fallback
             if eligible is None:
                 break
             cycle_index = eligible
@@ -219,11 +268,13 @@ def generate_timetable_from_availability(units, availability_windows, unavailabl
                 "scheduled_date": slot["date"],
                 "scheduled_start_time": slot["start"],
                 "duration_minutes": duration,
+                "rationale": _rationale(chosen["row"], unit, chosen["planned"], scale),
             })
             # Advance the clock inside a split slot. Since this is a time
             # slot, a split session starts immediately after the prior one.
             slot["start"] = (datetime.combine(slot["date"], slot["start"]) + timedelta(minutes=duration)).time()
             available -= duration
+            used_today.add(unit["topic_id"])
             chosen["remaining"] -= 1
             cycle_index += 1
             if chosen["remaining"] <= 0:

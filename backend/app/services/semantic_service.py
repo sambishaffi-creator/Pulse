@@ -72,11 +72,24 @@ def cosine(a, b):
     return dot / (na * nb) if na and nb else 0.0
 
 
+def _drop_opted_out(fragments):
+    """Never send an opted-out student's notes to the embeddings provider (background jobs have no request user)."""
+    if not fragments:
+        return fragments
+    from app.models import DocumentUpload, Semester, Topic, Unit, User
+    blocked = {row[0] for row in db.session.query(DocumentUpload.id)
+               .join(Topic, Topic.id == DocumentUpload.topic_id).join(Unit, Unit.id == Topic.unit_id)
+               .join(Semester, Semester.id == Unit.semester_id).join(User, User.id == Semester.user_id)
+               .filter(User.ai_processing_opt_out.is_(True), DocumentUpload.id.in_({f.document_id for f in fragments})).all()}
+    return [f for f in fragments if f.document_id not in blocked]
+
+
 def ensure_fragment_embeddings(fragments, limit=64):
     """Embed (and store) passages that do not yet have a vector for the current model.
     At most `limit` per call, so the first questions on a big notebook stay fast."""
     model = ai._cfg("AI_EMBEDDING_MODEL")
-    todo = [f for f in fragments if not f.embedding or f.embedding_model != model][:limit]
+    todo = [f for f in fragments if not f.embedding or f.embedding_model != model]
+    todo = _drop_opted_out(todo)[:limit]
     if not todo:
         return True
     vectors = embed([f.text for f in todo])

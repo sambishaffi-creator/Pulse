@@ -124,14 +124,16 @@ def submit_quiz(topic_id):
     pairs, valid_answers = [], []
     for a in answers:
         q = questions.get(a.get("question_id"))
-        pairs.append((a.get("answer", ""), q.correct_answer))
+        pairs.append((a.get("answer", ""), q.correct_answer, list(q.alternative_answers or []), q.rubric or None))
         valid_answers.append((q, a.get("answer", "")))
 
     result = score_quiz(pairs)
     # Borderline written answers get a meaning-based second opinion when AI is configured.
     from app.services import semantic_service
     from app.services.fuzzy_grader import aggregate_percentage
-    refined = semantic_service.refine_results([q.question_text for q, _ in valid_answers], pairs, result["results"])
+    # The second opinion is asked about the reference the student came closest to.
+    judge_pairs = [(p[0], r.get("matched_text", p[1])) for p, r in zip(pairs, result["results"])]
+    refined = semantic_service.refine_results([q.question_text for q, _ in valid_answers], judge_pairs, result["results"])
     if refined is not result["results"]:
         result = {"percentage": aggregate_percentage(refined), "results": refined}
     previous_mastery = float(topic.mastery_score or 0)
@@ -172,8 +174,12 @@ def submit_quiz(topic_id):
 
     if session.quiz_started_at is None:
         session.time_taken_seconds = None
-    topic.mastery_score = result["percentage"]
     topic.last_studied = utcnow()
+    db.session.flush()
+    # ONE mastery number: DWRM+RAM over all evidence (difficulty, recency, volume, forgetting).
+    # update_learner_state keeps Topic.mastery_score identical to the learner-state estimate.
+    from app.services.v13_engine import update_learner_state
+    update_learner_state(g.current_user.id, topic.id, commit=False)
     review = ReviewItem.query.filter_by(user_id=g.current_user.id, topic_id=topic.id).first()
     if not review:
         review = ReviewItem(user_id=g.current_user.id, topic_id=topic.id)
@@ -192,8 +198,9 @@ def submit_quiz(topic_id):
     review.due_at=utcnow()+timedelta(days=review.interval_days)
     db.session.commit()
 
-    if previous_mastery - result["percentage"] >= 15:
-        notify(g.current_user.id, f"Mastery for '{topic.topic_name}' dropped by {previous_mastery - result['percentage']:.0f} points. Consider extra revision.", "mastery_drop", email_event_key=f"mastery-drop-{session.id}")
+    new_mastery = float(topic.mastery_score or 0)
+    if previous_mastery - new_mastery >= 15:
+        notify(g.current_user.id, f"Mastery for '{topic.topic_name}' dropped by {previous_mastery - new_mastery:.0f} points. Consider extra revision.", "mastery_drop", email_event_key=f"mastery-drop-{session.id}")
 
     send_event_email(
         g.current_user, "quiz_completed", f"Quiz completed: {topic.topic_name}",
@@ -231,3 +238,61 @@ def quiz_history_for_topic(topic_id):
                 .filter(QuizSession.score.isnot(None))
                 .order_by(QuizSession.session_date.desc()).all())
     return jsonify({"sessions": [s.as_dict() for s in sessions]}), 200
+
+
+@quiz_bp.put("/questions/<int:question_id>/alternatives")
+@login_required
+def set_alternative_answers(question_id):
+    """Let a student record other correct wordings for a question made from THEIR notes.
+
+    Two different answers can both be right ("a primary key uniquely identifies each row" and
+    "the column that makes every record distinct").  The grader checks all of them and keeps the best match.
+    """
+    q = (Question.query.join(Topic, Question.topic_id == Topic.id).join(Unit, Topic.unit_id == Unit.id)
+         .join(Semester, Unit.semester_id == Semester.id)
+         .filter(Question.id == question_id, Semester.user_id == g.current_user.id).first())
+    if not q:
+        return jsonify({"error": "Question not found."}), 404
+    data = request.get_json(silent=True) or {}
+    raw = data.get("alternatives")
+    if not isinstance(raw, list):
+        return jsonify({"error": "alternatives must be a list of answers."}), 400
+    cleaned, seen = [], {str(q.correct_answer).strip().lower()}
+    for item in raw:
+        text = str(item or "").strip()
+        if not text or len(text) > 400 or text.lower() in seen:
+            continue
+        seen.add(text.lower())
+        cleaned.append(text)
+    if len(cleaned) > 5:
+        return jsonify({"error": "At most 5 alternative answers per question."}), 400
+    q.alternative_answers = cleaned
+    db.session.commit()
+    return jsonify({"question_id": q.id, "alternatives": cleaned}), 200
+
+
+@quiz_bp.put("/questions/<int:question_id>/rubric")
+@login_required
+def set_rubric(question_id):
+    """Attach (or clear) a marking rubric on a question made from the student's own notes.
+
+    Body: {"rubric": [{"id", "weight", "keywords": ["term" | ["alt", "alt"]], "required_any": [], "feedback"}]}
+    Send {"rubric": null} to remove it.
+    """
+    from app.services.rubric_grader import validate_rubric
+    q = (Question.query.join(Topic, Question.topic_id == Topic.id).join(Unit, Topic.unit_id == Unit.id)
+         .join(Semester, Unit.semester_id == Semester.id)
+         .filter(Question.id == question_id, Semester.user_id == g.current_user.id).first())
+    if not q:
+        return jsonify({"error": "Question not found."}), 404
+    data = request.get_json(silent=True) or {}
+    if data.get("rubric") is None:
+        q.rubric = None
+        db.session.commit()
+        return jsonify({"question_id": q.id, "rubric": None}), 200
+    cleaned, error = validate_rubric(data.get("rubric"))
+    if error:
+        return jsonify({"error": error}), 400
+    q.rubric = cleaned
+    db.session.commit()
+    return jsonify({"question_id": q.id, "rubric": cleaned}), 200

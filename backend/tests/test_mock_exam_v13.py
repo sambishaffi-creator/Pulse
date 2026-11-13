@@ -177,13 +177,17 @@ def test_readiness_weights_topics_equally(app, world):
 
 
 def test_what_if_has_diminishing_returns_and_target_search(app, world):
-    from app.services.v13_engine import _project_topics
+    from app.services import learning_core as lc
     base = [20.0, 50.0, 80.0]
-    small, big, huge = (sum(_project_topics(base, m)) / 3 for m in (60, 600, 6000))
+    rate = lc.estimate_learning_rate([])          # no history -> prior learning speed
+    proj = lambda m: lc.project_readiness(base, m, rate, 1.0)["expected"]
+    small, big, huge = proj(60), proj(600), proj(6000)
     assert sum(base) / 3 < small < big < huge < 100
     assert (big - small) / 540 < (small - sum(base) / 3) / 60        # each extra minute is worth less
-    gaps_closed = [p - b for p, b in zip(_project_topics(base, 300), base)]
+    per_topic = lc.project_readiness(base, 300, rate, 1.0)["per_topic"]
+    gaps_closed = [p - b for p, b in zip(per_topic, base)]
     assert gaps_closed[0] > gaps_closed[2]                           # the weakest topic gains the most
+    assert lc.minutes_needed(base, 80, rate, 1.0) > lc.minutes_needed(base, 60, rate, 1.0) > 0
 
 
 def test_copilot_uses_only_relevant_fragments_and_reports_real_confidence(app, world, monkeypatch):

@@ -1,8 +1,9 @@
-import React, { useId, useRef } from 'react'
+import React, { useId } from 'react'
 import { Link } from 'react-router-dom'
 
 // The StudyPulse pulse-wave. Same shape, colours and navy tile as /public/studypulse-icon.svg (which stays as the
 // static favicon / app icon); it is drawn here as stacked layers so the browser can give it real depth.
+// The tile is STILL. Only the wave moves: it beats like a heart (see "THE HEARTBEAT" in theme.css).
 const WAVE = 'M26 133h37l18-47 28 96 27-74 18 34h76'
 
 // Depth, as a fraction of the icon's size (so the 3D scales with the logo at every screen size).
@@ -25,45 +26,20 @@ const z = (v) => ({ '--z': v })
  *          "auto"  full, but icon only on very narrow screens (see .sp-logo--auto in theme.css)
  * size     "sm" | "md" | "lg"  (all sizes are fluid, they scale with the screen)
  * tagline  show "Adaptive study platform" under the wordmark (sidebar)
- * animated false = always still. Motion is also switched off by the operating system's "reduce motion" setting and
- *          by StudyPulse's own Accessibility > Reduce motion switch. With motion off the icon keeps a fixed,
- *          gently angled pose so its depth is still visible.
+ * animated false = the wave does not beat. The beat is also switched off by the operating system's "reduce motion"
+ *          setting and by StudyPulse's own Accessibility > Reduce motion switch.
  * to       link target; pass null for a plain, non-clickable logo
  */
 export default function StudyPulseLogo({ to = '/', variant = 'full', size = 'md', tagline = false, animated = true, className = '' }) {
   const gid = `sp-grad-${useId().replace(/[^a-zA-Z0-9]/g, '')}`   // unique per logo on the page
   const classes = ['sp-logo', `sp-logo--${size}`, `sp-logo--${variant}`, animated ? '' : 'sp-logo--still', className].filter(Boolean).join(' ')
-  const markRef = useRef(null)
-  const tiltRef = useRef(null)
-
-  // The icon leans towards the pointer. It writes two CSS variables directly (no React re-render per mouse move)
-  // and does nothing for touch, for reduced motion, or when animated={false}.
-  const motionAllowed = () => {
-    if (!animated || typeof window === 'undefined') return false
-    if (document.documentElement.dataset.reduceMotion === 'true') return false
-    return !(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  }
-  const onPointerMove = (e) => {
-    if (e.pointerType === 'touch' || !tiltRef.current || !markRef.current || !motionAllowed()) return
-    const r = markRef.current.getBoundingClientRect()
-    const dx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / 90))
-    const dy = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / 60))
-    tiltRef.current.style.setProperty('--ry', `${(dx * 26).toFixed(1)}deg`)
-    tiltRef.current.style.setProperty('--rx', `${(-dy * 20).toFixed(1)}deg`)
-    tiltRef.current.dataset.active = 'true'
-  }
-  const onPointerLeave = () => {
-    if (!tiltRef.current) return
-    tiltRef.current.style.removeProperty('--ry'); tiltRef.current.style.removeProperty('--rx')
-    delete tiltRef.current.dataset.active
-  }
 
   const svgProps = { viewBox: '0 0 256 256', focusable: 'false', 'aria-hidden': 'true' }
 
   const content = (
     <>
-      <span className="sp-logo-mark" aria-hidden="true" ref={markRef}>
-        <span className="sp-tilt" ref={tiltRef}>
+      <span className="sp-logo-mark" aria-hidden="true">
+        <span className="sp-tilt">
           <span className="sp-3d">
             {/* the tile is a slab with real thickness */}
             {TILE_SLAB.map((depth) => (
@@ -137,6 +113,6 @@ export default function StudyPulseLogo({ to = '/', variant = 'full', size = 'md'
     </>
   )
 
-  if (to === null) return <span className={classes} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>{content}</span>
-  return <Link to={to} className={classes} aria-label="StudyPulse home" onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>{content}</Link>
+  if (to === null) return <span className={classes}>{content}</span>
+  return <Link to={to} className={classes} aria-label="StudyPulse home">{content}</Link>
 }

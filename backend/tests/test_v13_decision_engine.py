@@ -54,7 +54,8 @@ def test_learner_state_and_debt_are_persistent(app, db):
         db.session.add(entry); db.session.commit()
         state = update_learner_state(user.id, topic.id)
         debt = rebuild_academic_debt(user.id)[0]
-        assert state is not None and state.model_version == "v13.0"
+        assert state is not None and state.model_version == "core-v2.0"
+        assert state.mastery_estimate == 55 and state.mastery_detail["n"] == 0   # no quiz evidence: legacy value is the fallback
         assert debt.missed_activities == 1 and debt.debt_score > 0
 
 

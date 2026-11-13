@@ -157,7 +157,7 @@ def grade_question(q, answer, budget=None):
         correct = str(q.correct_answer or "").strip().lower()
         right = given == correct
         return {"is_correct": right, "confidence": 1.0 if right else 0.0, "uncertain": False}
-    graded = grade_answer(answer, q.correct_answer or "")
+    graded = grade_answer(answer, q.correct_answer or "", list(q.alternative_answers or []), q.rubric or None)
     # Written answers are marked by an approximate matcher. Close calls are flagged so
     # the student is told to compare with the expected answer instead of trusting the mark.
     result = {"is_correct": graded["is_correct"], "confidence": graded["confidence"],
@@ -166,7 +166,7 @@ def grade_question(q, answer, budget=None):
         # Borderline for the word matcher: let the AI judge (when configured) compare the meaning.
         from app.services import semantic_service
         budget = budget or semantic_service.JudgeBudget()
-        verdict = semantic_service.judge_answer(q.question_text, q.correct_answer or "", answer) if budget.take() else None
+        verdict = semantic_service.judge_answer(q.question_text, graded.get("matched_text") or q.correct_answer or "", answer) if budget.take() else None
         if verdict:
             result = semantic_service.apply_judge(result, verdict)
     return result

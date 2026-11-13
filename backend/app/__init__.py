@@ -221,13 +221,15 @@ def register_blueprints(app):
     from app.routes.decision_engine import decision_bp
     from app.routes.v13 import v13_bp
     from app.routes.internal import internal_bp
+    from app.routes.privacy import privacy_bp
+    from app.routes.pilot import pilot_bp
 
     for bp in (
         auth_bp, profile_bp, semesters_bp, units_bp, topics_bp, pdf_bp,
         schedule_bp, quiz_bp, analytics_bp, reports_bp, notifications_bp,
         admin_bp, superadmin_bp, avatars_bp, announcements_bp, system_health_bp,
         monitor_bp, configuration_bp, maintenance_bp, payments_bp, availability_bp, issues_bp,
-        subscription_admin_bp, payment_reports_bp, intelligence_bp, decision_bp, v13_bp, internal_bp,
+        subscription_admin_bp, payment_reports_bp, intelligence_bp, decision_bp, v13_bp, internal_bp, privacy_bp, pilot_bp,
     ):
         app.register_blueprint(bp)
 

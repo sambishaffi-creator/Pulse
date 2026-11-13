@@ -158,6 +158,7 @@ function Readiness({ unit }) {
     <div className="card">
       <h3>Readiness for {unit.unit_name}: {Math.round(base.readiness_score)}%</h3>
       <ProgressBar value={base.readiness_score} />
+      {base.evidence?.range && <p className="card-subtitle">Likely range: {Math.round(base.evidence.range.low)}% to {Math.round(base.evidence.range.high)}%. The range narrows as you take more quizzes.</p>}
       <p>Based on how much evidence exists: {Math.round(base.confidence * 100)}% confidence.</p>
       {base.limitations?.map((l, i) => <p key={i} className="card-subtitle">{l}</p>)}
       {base.gaps?.length > 0 && <p><strong>Needs attention:</strong> {base.gaps.join(', ')}</p>}
@@ -170,6 +171,9 @@ function Readiness({ unit }) {
         <input id="examlab-target" type="range" min="10" max="100" step="5" value={target} onChange={(e) => setTarget(Number(e.target.value))} style={{ width: '100%' }} /></div>
       {proj && <>
         <p><strong>{proj.baseline}% → {proj.projected}%</strong> estimated readiness after {minutes} extra minutes.</p>
+        {proj.range && <p>Realistic range: <strong>{proj.range.low}%</strong> if learning is slower than usual, up to <strong>{proj.range.high}%</strong> if you complete every session.</p>}
+        {proj.no_study_forecast != null && proj.days_to_exam != null && <p className="card-subtitle">If you study nothing more, forgetting is expected to bring readiness to about {proj.no_study_forecast}% by exam day ({proj.days_to_exam} days).</p>}
+        {proj.learning_rate && <p className="card-subtitle">{proj.learning_rate.personalised ? `Using your own learning speed, measured from ${proj.learning_rate.observations} quiz-to-quiz interval(s)` : 'Using a typical learning speed until you have studied and re-tested'}, and assuming you complete about {Math.round((proj.completion_rate ?? 0.8) * 100)}% of planned sessions.</p>}
         <p>{proj.minutes_needed_for_target === 0 ? 'You are already at or above your target.'
           : proj.minutes_needed_for_target == null ? 'This target is not reachable within 100 hours under the model\'s assumptions.'
           : `About ${proj.minutes_needed_for_target} minutes (${(proj.minutes_needed_for_target / 60).toFixed(1)} h) to reach ${target}%.`}</p>

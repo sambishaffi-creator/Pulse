@@ -51,7 +51,7 @@ def _fuzzify(x):
 _OUTPUT = {"reject": 5, "weak": 35, "partial": 60, "strong": 82, "full": 97}
 
 
-def grade_answer(student_answer: str, correct_answer: str) -> dict:
+def _grade_single(student_answer: str, correct_answer: str) -> dict:
     """
     Returns a dict:
         {
@@ -134,12 +134,40 @@ def grade_answer(student_answer: str, correct_answer: str) -> dict:
     }
 
 
+def grade_answer(student_answer: str, correct_answer: str, alternatives=None, rubric=None) -> dict:
+    """Grade against the primary answer AND every accepted alternative; the best match wins.
+
+    Two correct answers worded differently are both correct, so each is a reference.  The
+    result says which reference matched (`matched_reference`: 0 = primary) and its text.
+    """
+    refs = [correct_answer] + [a for a in (alternatives or []) if a and str(a).strip()]
+    best, best_i = None, 0
+    for i, ref in enumerate(refs):
+        res = _grade_single(student_answer, ref)
+        if best is None or res["confidence"] > best["confidence"]:
+            best, best_i = res, i
+    best["matched_reference"] = best_i
+    best["matched_text"] = refs[best_i]
+    best["references_checked"] = len(refs)
+    if rubric:
+        # A rubric is the author's own statement of what a good answer contains; the better of the two
+        # marks stands, and the criterion-by-criterion feedback is kept either way.
+        from app.services.rubric_grader import grade_rubric
+        rub = grade_rubric(student_answer, rubric, model_answer=correct_answer)
+        best["criteria"], best["feedback"] = rub["criteria"], rub["feedback"]
+        best["human_review_recommended"] = True
+        if rub["confidence"] > best["confidence"]:
+            best["signals"] = {**best["signals"], **rub["signals"]}
+            best["confidence"], best["is_correct"], best["method"] = rub["confidence"], rub["is_correct"], "rubric"
+    return best
+
+
 def score_quiz(pairs) -> dict:
     """
-    pairs: list of (student_answer, correct_answer) tuples in submission order.
+    pairs: list of (student_answer, correct_answer[, alternatives[, rubric]]).
     Returns overall percentage score plus per-question grading detail.
     """
-    results = [grade_answer(sa, ca) for sa, ca in pairs]
+    results = [grade_answer(p[0], p[1], p[2] if len(p) > 2 else None, p[3] if len(p) > 3 else None) for p in pairs]
     return {"percentage": aggregate_percentage(results), "results": results}
 
 

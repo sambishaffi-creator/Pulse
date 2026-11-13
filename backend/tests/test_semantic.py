@@ -234,7 +234,7 @@ def test_mock_exam_marks_a_right_answer_in_different_words_correct(app, notebook
     provider.judge = verdict("correct", "Same idea: mitochondria make ATP.")
     exam = MockExam(user_id=notebook["user"].id, unit_id=notebook["topic"].unit_id, mode="personalized", duration_minutes=30,
                     total_marks=1.0, question_ids=[q.id]); db.session.add(exam); db.session.flush()
-    att = MockExamAttempt(mock_exam_id=exam.id, user_id=notebook["user"].id, answers={str(q.id): "the mitochondria produce ATP"})
+    att = MockExamAttempt(mock_exam_id=exam.id, user_id=notebook["user"].id, answers={str(q.id): "they make energy for the cell using oxygen"})
     db.session.add(att); db.session.commit()
     res = svc.finalize_attempt(att, exam)
     row = res["results"][0]
@@ -247,7 +247,7 @@ def test_mock_exam_without_ai_keeps_the_word_based_mark_and_flags_it(app, notebo
     q, = _questions(notebook["topic"].id)
     exam = MockExam(user_id=notebook["user"].id, unit_id=notebook["topic"].unit_id, mode="personalized", duration_minutes=30,
                     total_marks=1.0, question_ids=[q.id]); db.session.add(exam); db.session.flush()
-    att = MockExamAttempt(mock_exam_id=exam.id, user_id=notebook["user"].id, answers={str(q.id): "the mitochondria produce ATP"})
+    att = MockExamAttempt(mock_exam_id=exam.id, user_id=notebook["user"].id, answers={str(q.id): "they make energy for the cell using oxygen"})
     db.session.add(att); db.session.commit()
     row = svc.finalize_attempt(att, exam)["results"][0]
     assert not row["is_correct"] and row["uncertain"] and row["method"] == "words"      # honest: flagged for the student to check
@@ -260,7 +260,7 @@ def test_mock_exam_calls_the_judge_at_most_budget_times(app, notebook, provider)
     provider.judge = verdict("correct")
     exam = MockExam(user_id=notebook["user"].id, unit_id=notebook["topic"].unit_id, mode="personalized", duration_minutes=30,
                     total_marks=12.0, question_ids=[q.id for q in qs]); db.session.add(exam); db.session.flush()
-    att = MockExamAttempt(mock_exam_id=exam.id, user_id=notebook["user"].id, answers={str(q.id): "the mitochondria produce ATP" for q in qs})
+    att = MockExamAttempt(mock_exam_id=exam.id, user_id=notebook["user"].id, answers={str(q.id): "they make energy for the cell using oxygen" for q in qs})
     db.session.add(att); db.session.commit()
     svc.finalize_attempt(att, exam)
     assert provider.judge_calls == 8
@@ -276,7 +276,7 @@ def test_quiz_marks_a_borderline_answer_with_the_judge(app, notebook, provider):
     start = c.get(f"/api/quiz/topics/{notebook['topic'].id}/start").get_json()
     sid = start.get("quiz_session_id") or start.get("session_id")
     qids = db.session.get(QuizSession, sid).question_ids
-    answers = [{"question_id": qid, "answer": "the mitochondria produce ATP"} for qid in qids]
+    answers = [{"question_id": qid, "answer": "they make energy for the cell using oxygen"} for qid in qids]
     provider.judge = verdict("correct")
     res = c.post(f"/api/quiz/topics/{notebook['topic'].id}/submit", json={"quiz_session_id": sid, "answers": answers}, headers=h)
     assert res.status_code == 200, res.get_json()

@@ -44,6 +44,7 @@ def _ensure_incremental_schema(app):
     migrations; Flask-Migrate can still be used for future larger changes."""
     additions = {
         "users": {
+            "ai_processing_opt_out": "BOOLEAN NOT NULL DEFAULT FALSE",
             "study_timer_enabled": "BOOLEAN NOT NULL DEFAULT TRUE",
             "max_study_session_minutes": "INTEGER NOT NULL DEFAULT 45",
             "email_verified": "BOOLEAN NOT NULL DEFAULT FALSE",
@@ -55,6 +56,8 @@ def _ensure_incremental_schema(app):
             "email_progress_summaries": "BOOLEAN NOT NULL DEFAULT TRUE",
         },
         "questions": {
+            "alternative_answers": "JSON NULL",
+            "rubric": "JSON NULL",
             "options": "JSON NULL",
             "difficulty_level": "VARCHAR(10) NOT NULL DEFAULT 'Medium'",
         },
@@ -65,6 +68,12 @@ def _ensure_incremental_schema(app):
         },
         "note_sections": {
             "page_number": "INTEGER NULL",
+        },
+        "concept_edges": {
+            "evidence": "JSON NULL",
+        },
+        "learner_states": {
+            "mastery_detail": "JSON NULL",
         },
         "semesters": {
             "program_id": "INTEGER NULL",
@@ -92,6 +101,7 @@ def _ensure_incremental_schema(app):
             "activity_type": "VARCHAR(30) NULL",
             "ai_confidence": "DOUBLE PRECISION NULL",
             "environment_plan": "JSON NULL",
+            "scheduling_rationale": "JSON NULL",
         },
     }
     inspector = inspect(db.engine)

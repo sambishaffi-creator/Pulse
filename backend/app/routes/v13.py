@@ -291,9 +291,37 @@ def knowledge_graph():
     concepts = Concept.query.filter(Concept.topic_id.in_(topic_ids)).all() if topic_ids else []
     concept_ids = {c.id for c in concepts}
     edges = ConceptEdge.query.filter(ConceptEdge.from_concept_id.in_(concept_ids), ConceptEdge.to_concept_id.in_(concept_ids)).all() if concept_ids else []
-    nodes = [{"id": f"topic:{t.id}", "type": "topic", "topic_id": t.id, "label": t.topic_name, "mastery": float(t.mastery_score or 0)} for t in topics]
-    nodes.extend({"id": f"concept:{c.id}", "type": "concept", "topic_id": c.topic_id, "label": c.title, "importance": c.importance} for c in concepts)
-    return jsonify({"version": "v13.0", "nodes": nodes, "edges": [{"from": f"concept:{e.from_concept_id}", "to": f"concept:{e.to_concept_id}", "relation": e.relation, "confidence": e.confidence} for e in edges], "limitations": [] if concepts else ["Concept-level evidence has not yet been extracted from the learner's materials."]})
+    topic_by_id = {t.id: t for t in topics}
+    concept_by_id = {c.id: c for c in concepts}
+    nodes = [{"id": f"topic:{t.id}", "type": "topic", "topic_id": t.id, "unit_id": t.unit_id, "label": t.topic_name, "mastery": float(t.mastery_score or 0)} for t in topics]
+    nodes.extend({"id": f"concept:{c.id}", "type": "concept", "topic_id": c.topic_id, "unit_id": topic_by_id[c.topic_id].unit_id,
+                  "label": c.title, "importance": c.importance} for c in concepts)
+    out_edges, hints = [], []
+    for e in edges:
+        shared = (e.evidence or {}).get("shared_terms")
+        out_edges.append({"from": f"concept:{e.from_concept_id}", "to": f"concept:{e.to_concept_id}", "relation": e.relation,
+                          "confidence": e.confidence, "shared_terms": shared, "method": (e.evidence or {}).get("method")})
+        if e.relation == "related_across_units":
+            ca, cb = concept_by_id[e.from_concept_id], concept_by_id[e.to_concept_id]
+            ta, tb = topic_by_id[ca.topic_id], topic_by_id[cb.topic_id]
+            weak, strong = (ta, tb) if (ta.mastery_score or 0) < (tb.mastery_score or 0) else (tb, ta)
+            if (weak.mastery_score or 0) < 50 and (strong.mastery_score or 0) >= 70:
+                hints.append({"weak_topic": weak.topic_name, "strong_topic": strong.topic_name, "shared_terms": shared,
+                              "confidence": e.confidence,
+                              "text": f"'{weak.topic_name}' is weak ({weak.mastery_score:.0f}%) but shares ideas ({', '.join((shared or [])[:3])}) with "
+                                      f"'{strong.topic_name}', which you know well ({strong.mastery_score:.0f}%). Revise it by linking the two."})
+    hints.sort(key=lambda h: -h["confidence"])
+    return jsonify({"version": "v13.0", "linker": "TCCL (TF-IDF cross-unit concept linker)", "nodes": nodes, "edges": out_edges,
+                    "study_hints": hints[:5],
+                    "limitations": [] if concepts else ["Concept-level evidence has not yet been extracted from the learner's materials."]})
+
+
+@v13_bp.post("/knowledge-graph/refresh")
+@login_required
+def refresh_knowledge_graph():
+    from app.services.v13_engine import link_user_concepts
+    links = link_user_concepts(g.current_user.id)
+    return jsonify({"links_created": len(links), "method": "TCCL"})
 
 
 @v13_bp.post("/copilot")

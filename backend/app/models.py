@@ -34,6 +34,7 @@ class User(db.Model):
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     study_hours_per_day = db.Column(db.Numeric(4, 2), default=2.0)
     notifications_enabled = db.Column(db.Boolean, nullable=False, default=True)
+    ai_processing_opt_out = db.Column(db.Boolean, nullable=False, default=False)  # True = never send this student's content to an external AI
     study_timer_enabled = db.Column(db.Boolean, nullable=False, default=True)
     max_study_session_minutes = db.Column(db.Integer, nullable=False, default=45)
 
@@ -86,6 +87,7 @@ class User(db.Model):
             "is_protected": self.is_protected,
             "study_hours_per_day": float(self.study_hours_per_day) if self.study_hours_per_day is not None else None,
             "notifications_enabled": self.notifications_enabled,
+            "ai_processing_opt_out": bool(self.ai_processing_opt_out),
             "study_timer_enabled": self.study_timer_enabled,
             "max_study_session_minutes": self.max_study_session_minutes,
             "email_verified": self.email_verified,
@@ -283,6 +285,8 @@ class Question(db.Model):
     question_text = db.Column(db.Text, nullable=False)
     question_type = db.Column(db.String(30), nullable=False)  # definition/explanation/recall/fact/scenario/list/comparison/multiple_choice
     correct_answer = db.Column(db.Text, nullable=False)
+    rubric = db.Column(db.JSON, nullable=True)  # weighted criteria for descriptive answers (see rubric_grader)
+    alternative_answers = db.Column(db.JSON, nullable=True)  # other accepted wordings; the grader keeps the best match
     options = db.Column(db.JSON, nullable=True)  # four choices for multiple_choice; null for free-text types
     difficulty_level = db.Column(db.String(10), nullable=False, default="Medium")
     # Quality score (0-1) computed by the fuzzy question-quality inference
@@ -491,6 +495,7 @@ class ScheduleEntry(db.Model):
     activity_type = db.Column(db.String(30), nullable=True)
     ai_confidence = db.Column(db.Float, nullable=True)
     environment_plan = db.Column(db.JSON, nullable=True)
+    scheduling_rationale = db.Column(db.JSON, nullable=True)   # GPDW arithmetic + sentence: why this topic got this time
     generation_batch = db.Column(db.Integer, nullable=False, default=1)  # tracks adaptation history
     created_at = db.Column(db.DateTime, default=utcnow)
 
@@ -524,6 +529,8 @@ class ScheduleEntry(db.Model):
             "activity_type": self.activity_type,
             "ai_confidence": self.ai_confidence,
             "environment_plan": self.environment_plan,
+            "why_this_time": (self.scheduling_rationale or {}).get("text"),
+            "scheduling_rationale": self.scheduling_rationale,
         }
 
 

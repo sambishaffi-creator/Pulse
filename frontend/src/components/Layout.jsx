@@ -14,7 +14,7 @@ import InstallPrompt from './InstallPrompt'
 const STUDENT_LINKS = [
   {to:'/',label:'Home',icon:'⌂',end:true},{to:'/semesters',label:'Semesters',icon:'◫'},{to:'/units',label:'Units & Topics',icon:'▦'},
   {to:'/timetable',label:'Study Timetable',icon:'◷'},{to:'/availability',label:'My Availability',icon:'◌'},{to:'/analytics',label:'Analytics',icon:'⌁'},{to:'/intelligence',label:'Intelligence Hub',icon:'✦'},{to:'/exam-lab',label:'Exam Lab',icon:'✎'},{to:'/copilot',label:'Study Copilot',icon:'✧'},
-  {to:'/reports',label:'Reports',icon:'▤'},{to:'/payments',label:'Subscription',icon:'◆'},{to:'/issues',label:'Report an Issue',icon:'?'},{to:'/notifications',label:'Notifications',icon:'♢'},{to:'/profile',label:'Profile & Settings',icon:'⚙',}
+  {to:'/reports',label:'Reports',icon:'▤'},{to:'/payments',label:'Subscription',icon:'◆'},{to:'/issues',label:'Report an Issue',icon:'?'},{to:'/notifications',label:'Notifications',icon:'♢'},{to:'/privacy-data',label:'Privacy & Data',icon:'⛨'},{to:'/profile',label:'Profile & Settings',icon:'⚙',}
 ]
 const ADMIN_LINKS = [
   {to:'/admin',label:'Admin Dashboard',icon:'◈',end:true},{to:'/admin/students',label:'Student Accounts',icon:'♙'},{to:'/admin/content',label:'Content Moderation',icon:'▤'},

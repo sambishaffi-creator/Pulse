@@ -1,1 +1,44 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#07152f"/><meta name="description" content="StudyPulse — adaptive study planning, focused sessions, private quizzes and progress analytics."/><link rel="manifest" href="/manifest.json"/><link rel="icon" href="/studypulse-icon.svg"/><title>StudyPulse — Adaptive Study Planner</title></head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>
+<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/><meta name="theme-color" content="#07152f"/><meta name="description" content="StudyPulse — adaptive study planning, focused sessions, private quizzes and progress analytics."/><meta name="mobile-web-app-capable" content="yes"/><meta name="apple-mobile-web-app-capable" content="yes"/><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/><meta name="apple-mobile-web-app-title" content="StudyPulse"/><link rel="manifest" href="/manifest.json"/><link rel="icon" href="/studypulse-icon.svg"/><link rel="apple-touch-icon" href="/apple-touch-icon.png"/><title>StudyPulse — Adaptive Study Planner</title>
+<style>
+/* Launch screen. Plain HTML + CSS so it paints instantly, before any JavaScript loads (main.jsx removes it).
+   The tile and wordmark are still. The wave beats like a heart and a signal runs along an ECG line. */
+#sp-splash{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;
+  background:radial-gradient(120% 80% at 50% 38%,#12275a 0%,#07152f 58%,#030b1c 100%);color:#fff;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;opacity:1;transition:opacity .4s ease;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  animation:spl-failsafe 0s 25s forwards}
+#sp-splash.sp-splash--out{opacity:0;pointer-events:none}
+@keyframes spl-failsafe{to{visibility:hidden}}
+.spl-icon{width:clamp(96px,28vw,148px);height:auto;overflow:visible;filter:drop-shadow(0 12px 32px rgba(121,87,255,.45))}
+.spl-wave{fill:none;stroke:url(#spl-g);stroke-width:15;stroke-linecap:round;stroke-linejoin:round;transform-box:view-box;transform-origin:50% 54%;
+  animation:spl-heartbeat 1.3s ease-in-out infinite}
+.spl-glow{fill:none;stroke:#7c5cff;stroke-opacity:.55;stroke-width:26;stroke-linecap:round;stroke-linejoin:round;filter:blur(8px);
+  transform-box:view-box;transform-origin:50% 54%;animation:spl-heartbeat 1.3s ease-in-out infinite,spl-glow 1.3s ease-in-out infinite}
+.spl-signal{fill:none;stroke:#eaf8ff;stroke-width:8;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:14 200;stroke-dashoffset:14;opacity:0;
+  filter:drop-shadow(0 0 6px rgba(140,225,255,.95));animation:spl-signal 1.3s linear infinite}
+.spl-dot{transform-box:fill-box;transform-origin:center;animation:spl-dot 1.3s ease-in-out infinite}
+.spl-word{font-size:clamp(26px,7vw,34px);font-weight:800;letter-spacing:-.01em}
+.spl-word span{color:#b96cff}
+.spl-ecg{width:min(70vw,320px);height:40px;overflow:visible}
+.spl-ecg path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.spl-ecg-base{stroke:rgba(124,92,255,.28);stroke-width:2}
+.spl-ecg-run{stroke:#55d9ff;stroke-width:3;stroke-dasharray:22 78;stroke-dashoffset:22;filter:drop-shadow(0 0 5px rgba(85,217,255,.9));animation:spl-run 1.3s linear infinite}
+@keyframes spl-heartbeat{0%{transform:scale(1)}9%{transform:scale(1,1.24)}19%{transform:scale(1)}29%{transform:scale(1,1.12)}42%,100%{transform:scale(1)}}
+@keyframes spl-glow{0%,100%{opacity:.25}9%{opacity:1}19%{opacity:.35}29%{opacity:.8}42%{opacity:.25}}
+@keyframes spl-signal{0%{stroke-dashoffset:14;opacity:0}4%{stroke-dashoffset:12;opacity:1}50%{stroke-dashoffset:-100;opacity:1}53%{stroke-dashoffset:-100;opacity:0}100%{stroke-dashoffset:-100;opacity:0}}
+@keyframes spl-dot{0%,48%{transform:scale(1)}56%{transform:scale(1.55)}68%,100%{transform:scale(1)}}
+@keyframes spl-run{0%{stroke-dashoffset:22}100%{stroke-dashoffset:-100}}
+/* reduced motion: a calm, still launch screen */
+@media(prefers-reduced-motion:reduce){.spl-wave,.spl-glow,.spl-signal,.spl-dot,.spl-ecg-run{animation:none}.spl-glow{opacity:.35}.spl-ecg-run{stroke-dashoffset:0;stroke-dasharray:none;opacity:.6}#sp-splash{transition:none}}
+</style></head><body><div id="sp-splash" role="status" aria-live="polite" aria-label="StudyPulse is starting">
+<svg class="spl-icon" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><defs><linearGradient id="spl-g" x1="0" x2="1"><stop stop-color="#55d9ff"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#b96cff"/></linearGradient>
+<radialGradient id="spl-s" cx=".24" cy=".12" r=".9"><stop stop-color="#55d9ff" stop-opacity=".34"/><stop offset=".45" stop-color="#7c5cff" stop-opacity=".1"/><stop offset="1" stop-color="#7c5cff" stop-opacity="0"/></radialGradient>
+<radialGradient id="spl-b" cx=".35" cy=".3" r=".75"><stop stop-color="#fff"/><stop offset=".35" stop-color="#d9b8ff"/><stop offset="1" stop-color="#7b3fe0"/></radialGradient></defs>
+<rect width="256" height="256" rx="56" fill="#07152f"/><rect width="256" height="256" rx="56" fill="url(#spl-s)"/><rect x="2" y="2" width="252" height="252" rx="54" fill="none" stroke="#7c5cff" stroke-opacity=".5" stroke-width="4"/>
+<path class="spl-glow" d="M26 133h37l18-47 28 96 27-74 18 34h76"/>
+<path class="spl-wave" d="M26 133h37l18-47 28 96 27-74 18 34h76"/>
+<path class="spl-signal" pathLength="100" d="M26 133h37l18-47 28 96 27-74 18 34h76"/>
+<circle class="spl-dot" cx="221" cy="142" r="9" fill="url(#spl-b)"/></svg>
+<div class="spl-word">Study<span>Pulse</span></div>
+<svg class="spl-ecg" viewBox="0 0 320 40" aria-hidden="true" focusable="false"><path class="spl-ecg-base" pathLength="100" d="M0 22h104l10-12 12 28 12-34 10 18h162"/><path class="spl-ecg-run" pathLength="100" d="M0 22h104l10-12 12 28 12-34 10 18h162"/></svg>
+</div><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>
