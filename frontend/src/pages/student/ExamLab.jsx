@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import HonestyNote from '../../components/HonestyNote'
 import { parseServerTime } from '../../utils/serverTime'
 import { useSearchParams } from 'react-router-dom'
 import client from '../../api/client'
@@ -158,6 +159,7 @@ function Readiness({ unit }) {
     <div className="card">
       <h3>Readiness for {unit.unit_name}: {Math.round(base.readiness_score)}%</h3>
       <ProgressBar value={base.readiness_score} />
+      <HonestyNote interpretation={base.interpretation} calibration={base.calibration} />
       {base.evidence?.range && <p className="card-subtitle">Likely range: {Math.round(base.evidence.range.low)}% to {Math.round(base.evidence.range.high)}%. The range narrows as you take more quizzes.</p>}
       <p>Based on how much evidence exists: {Math.round(base.confidence * 100)}% confidence.</p>
       {base.limitations?.map((l, i) => <p key={i} className="card-subtitle">{l}</p>)}

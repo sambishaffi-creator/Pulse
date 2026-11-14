@@ -5,7 +5,7 @@ from flask import Blueprint, request, jsonify, g, current_app
 from app.extensions import db, limiter
 from app.models import Topic, Unit, Semester, Question, QuizSession, Response, ScheduleEntry, SystemSetting
 from app.utils.auth_utils import login_required
-from app.services.fuzzy_grader import score_quiz
+from app.services.fuzzy_grader import grade_answer, score_quiz
 from app.services.entitlements import has_active_access
 from app.services.notifications import notify
 from app.services.email_service import send_event_email
@@ -296,3 +296,52 @@ def set_rubric(question_id):
     q.rubric = cleaned
     db.session.commit()
     return jsonify({"question_id": q.id, "rubric": cleaned}), 200
+
+
+def _owned_question(question_id):
+    return (Question.query.join(Topic, Question.topic_id == Topic.id).join(Unit, Topic.unit_id == Unit.id)
+            .join(Semester, Unit.semester_id == Semester.id)
+            .filter(Question.id == question_id, Semester.user_id == g.current_user.id).first())
+
+
+@quiz_bp.get("/topics/<int:topic_id>/questions")
+@login_required
+def list_topic_questions(topic_id):
+    """The student's own questions for a topic, with the accepted alternatives and rubric they have set."""
+    topic = _get_owned_topic(topic_id)
+    if not topic:
+        return jsonify({"error": "Topic not found."}), 404
+    page = max(1, request.args.get("page", 1, type=int))
+    size = min(100, max(1, request.args.get("page_size", 50, type=int)))
+    base = Question.query.filter_by(topic_id=topic.id).order_by(Question.id)
+    total = base.count()
+    rows = base.offset((page - 1) * size).limit(size).all()
+    return jsonify({"total": total, "page": page, "page_size": size, "questions": [
+        {"id": q.id, "question_text": q.question_text, "question_type": q.question_type, "correct_answer": q.correct_answer,
+         "difficulty_level": q.difficulty_level, "alternative_answers": list(q.alternative_answers or []), "rubric": q.rubric or None}
+        for q in rows]})
+
+
+@quiz_bp.post("/questions/<int:question_id>/grade-preview")
+@login_required
+def grade_preview(question_id):
+    """Try an answer against a question's marking WITHOUT recording anything, so a rubric can be tested before it is relied on.
+    Optional body fields `alternatives` and `rubric` test unsaved changes."""
+    from app.services.rubric_grader import validate_rubric
+    q = _owned_question(question_id)
+    if not q:
+        return jsonify({"error": "Question not found."}), 404
+    data = request.get_json(silent=True) or {}
+    answer = str(data.get("answer") or "")[:4000]
+    alternatives = data["alternatives"] if isinstance(data.get("alternatives"), list) else list(q.alternative_answers or [])
+    alternatives = [str(a).strip() for a in alternatives if str(a).strip()][:5]
+    rubric = q.rubric or None
+    if "rubric" in data:
+        if data["rubric"] is None:
+            rubric = None
+        else:
+            rubric, error = validate_rubric(data["rubric"])
+            if error:
+                return jsonify({"error": error}), 400
+    graded = grade_answer(answer, q.correct_answer, alternatives, rubric)
+    return jsonify({"result": graded, "recorded": False})

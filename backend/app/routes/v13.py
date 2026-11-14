@@ -74,8 +74,10 @@ def academic_debt():
 def readiness(unit_id):
     if not owned_unit(unit_id):
         return jsonify({"error": "Unit not found."}), 404
+    from app.services import pilot_service as ps
     row = compute_readiness(g.current_user.id, unit_id)
-    return jsonify({"unit_id": unit_id, "readiness_score": row.readiness_score,
+    return jsonify({"interpretation": ps.READINESS_NOTE, "calibration": ps.calibration_status(),
+        "unit_id": unit_id, "readiness_score": row.readiness_score,
         "confidence": row.confidence, "gaps": row.gaps, "limitations": row.limitations,
         "evidence": row.evidence, "calculated_at": row.calculated_at.isoformat()})
 
@@ -96,7 +98,8 @@ def what_if(unit_id):
                               baseline={"readiness": projection["baseline"]},
                               projection=projection, limitations=projection["limitations"])
     db.session.add(scenario); db.session.commit()
-    return jsonify({"scenario_id": scenario.id, **projection})
+    from app.services import pilot_service as ps
+    return jsonify({"scenario_id": scenario.id, **projection, "interpretation": ps.READINESS_NOTE, "calibration": ps.calibration_status()})
 
 
 @v13_bp.post("/exam-blueprint/<int:unit_id>/build")

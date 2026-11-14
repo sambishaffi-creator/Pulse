@@ -649,3 +649,14 @@ class ExamResult(db.Model):
     completion_rate = db.Column(db.Float, nullable=True)
     readiness_first = db.Column(db.Float, nullable=True)       # earliest readiness snapshot, for learning gain
     __table_args__ = (db.UniqueConstraint("user_id", "unit_id", name="uq_exam_result_user_unit"),)
+
+
+class PilotComparisonScore(db.Model):
+    """An anonymous score from the comparison group (students who do not use StudyPulse), entered by an admin
+    from the lecturer's marks. It has no link to any user."""
+    __tablename__ = "pilot_comparison_scores"
+    id = db.Column(db.Integer, primary_key=True)
+    label = db.Column(db.String(40), nullable=False, default="comparison")
+    score_percent = db.Column(db.Float, nullable=False)
+    pretest_percent = db.Column(db.Float, nullable=True)
+    added_at = db.Column(db.DateTime, default=utcnow, nullable=False)

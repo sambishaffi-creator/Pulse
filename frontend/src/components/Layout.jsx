@@ -14,16 +14,16 @@ import InstallPrompt from './InstallPrompt'
 const STUDENT_LINKS = [
   {to:'/',label:'Home',icon:'⌂',end:true},{to:'/semesters',label:'Semesters',icon:'◫'},{to:'/units',label:'Units & Topics',icon:'▦'},
   {to:'/timetable',label:'Study Timetable',icon:'◷'},{to:'/availability',label:'My Availability',icon:'◌'},{to:'/analytics',label:'Analytics',icon:'⌁'},{to:'/intelligence',label:'Intelligence Hub',icon:'✦'},{to:'/exam-lab',label:'Exam Lab',icon:'✎'},{to:'/copilot',label:'Study Copilot',icon:'✧'},
-  {to:'/reports',label:'Reports',icon:'▤'},{to:'/payments',label:'Subscription',icon:'◆'},{to:'/issues',label:'Report an Issue',icon:'?'},{to:'/notifications',label:'Notifications',icon:'♢'},{to:'/privacy-data',label:'Privacy & Data',icon:'⛨'},{to:'/profile',label:'Profile & Settings',icon:'⚙',}
+  {to:'/reports',label:'Reports',icon:'▤'},{to:'/payments',label:'Subscription',icon:'◆'},{to:'/issues',label:'Report an Issue',icon:'?'},{to:'/notifications',label:'Notifications',icon:'♢'},{to:'/question-bank',label:'Question Bank',icon:'❓'},{to:'/privacy-data',label:'Privacy & Data',icon:'⛨'},{to:'/profile',label:'Profile & Settings',icon:'⚙',}
 ]
 const ADMIN_LINKS = [
   {to:'/admin',label:'Admin Dashboard',icon:'◈',end:true},{to:'/admin/students',label:'Student Accounts',icon:'♙'},{to:'/admin/content',label:'Content Moderation',icon:'▤'},
-  {to:'/admin/issues',label:'Issue Reports',icon:'?'},{to:'/admin/payments',label:'Payment Review',icon:'$'},{to:'/admin/intelligence',label:'Institution Intelligence',icon:'✦'},{to:'/admin/announcements',label:'Announcements',icon:'◉'},{to:'/admin/system-health',label:'System Health',icon:'♥'},{to:'/notifications',label:'Notifications',icon:'♢'},{to:'/profile',label:'Profile',icon:'⚙'}
+  {to:'/admin/issues',label:'Issue Reports',icon:'?'},{to:'/admin/payments',label:'Payment Review',icon:'$'},{to:'/admin/intelligence',label:'Institution Intelligence',icon:'✦'},{to:'/admin/pilot',label:'Pilot management',icon:'⚗'},{to:'/admin/announcements',label:'Announcements',icon:'◉'},{to:'/admin/system-health',label:'System Health',icon:'♥'},{to:'/notifications',label:'Notifications',icon:'♢'},{to:'/profile',label:'Profile',icon:'⚙'}
 ]
 const SUPERADMIN_LINKS = [
   {to:'/superadmin',label:'Overview',icon:'◈',end:true},{to:'/superadmin/users',label:'Users & Admins',icon:'♙'},{to:'/superadmin/subscriptions',label:'Subscriptions',icon:'◆'},{to:'/superadmin/payments',label:'Payments',icon:'₭'},
   {to:'/superadmin/monitor',label:'Monitor',icon:'⌁'},{to:'/superadmin/configuration',label:'Configuration',icon:'⚙'},{to:'/superadmin/maintenance',label:'Maintenance',icon:'⚒'},{to:'/superadmin/audit-log',label:'Audit Log',icon:'▤'},
-  {to:'/admin/content',label:'Content Moderation',icon:'▦'},{to:'/admin/issues',label:'Issue Reports',icon:'?'},{to:'/admin/payments',label:'Payment Review',icon:'$'},{to:'/admin/intelligence',label:'Institution Intelligence',icon:'✦'},{to:'/admin/announcements',label:'Announcements',icon:'◉'},{to:'/notifications',label:'Notifications',icon:'♢'},{to:'/profile',label:'Profile',icon:'⚙'}
+  {to:'/admin/content',label:'Content Moderation',icon:'▦'},{to:'/admin/issues',label:'Issue Reports',icon:'?'},{to:'/admin/payments',label:'Payment Review',icon:'$'},{to:'/admin/intelligence',label:'Institution Intelligence',icon:'✦'},{to:'/admin/pilot',label:'Pilot management',icon:'⚗'},{to:'/admin/announcements',label:'Announcements',icon:'◉'},{to:'/notifications',label:'Notifications',icon:'♢'},{to:'/profile',label:'Profile',icon:'⚙'}
 ]
 
 export default function Layout({ children }) {

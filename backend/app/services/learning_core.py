@@ -464,3 +464,90 @@ def pearson(xs, ys):
         return None
     mx, my = statistics.fmean(xs), statistics.fmean(ys)
     return sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / (len(xs) * sx * sy)
+
+
+# ==========================================================================
+# 6. WCI  -  compare two small groups honestly (pilot)
+# ==========================================================================
+
+def _betacf(a, b, x):
+    """Continued fraction for the regularised incomplete beta function (Lentz's method)."""
+    tiny = 1e-30
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c, d = 1.0, 1.0 - qab * x / qap
+    d = 1.0 / (d if abs(d) > tiny else tiny)
+    h = d
+    for m in range(1, 300):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        d = 1.0 / (d if abs(d) > tiny else tiny)
+        c = 1.0 + aa / c
+        c = c if abs(c) > tiny else tiny
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        d = 1.0 / (d if abs(d) > tiny else tiny)
+        c = 1.0 + aa / c
+        c = c if abs(c) > tiny else tiny
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 3e-12:
+            break
+    return h
+
+
+def _betainc(a, b, x):
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    front = math.exp(math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log(1.0 - x))
+    if x < (a + 1.0) / (a + b + 2.0):
+        return front * _betacf(a, b, x) / a
+    return 1.0 - front * _betacf(b, a, 1.0 - x) / b
+
+
+def t_cdf(t, df):
+    """Cumulative distribution of Student's t with `df` degrees of freedom."""
+    x = df / (df + t * t)
+    p = 0.5 * _betainc(df / 2.0, 0.5, x)
+    return 1.0 - p if t > 0 else p
+
+
+def t_ppf(q, df):
+    """Inverse of t_cdf by bisection (q between 0 and 1)."""
+    lo, hi = -1e4, 1e4
+    for _ in range(200):
+        mid = (lo + hi) / 2.0
+        if t_cdf(mid, df) < q:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
+
+
+def welch_compare(a, b, confidence=0.95):
+    """Difference in means (a minus b) with a Welch t confidence interval and Cohen's d.
+
+    Welch's version does not assume the groups have equal spread, which suits two classes.  The interval uses
+    the exact t distribution, not 1.96, because pilot groups are small and 1.96 would make the interval too narrow.
+    Returns None when either group has fewer than 2 values or there is no variation at all.
+    """
+    a = [float(x) for x in a if x is not None]
+    b = [float(x) for x in b if x is not None]
+    if len(a) < 2 or len(b) < 2:
+        return None
+    ma, mb = statistics.fmean(a), statistics.fmean(b)
+    va, vb = statistics.variance(a), statistics.variance(b)
+    se2 = va / len(a) + vb / len(b)
+    if se2 <= 0:
+        return None
+    df = se2 ** 2 / ((va / len(a)) ** 2 / (len(a) - 1) + (vb / len(b)) ** 2 / (len(b) - 1))
+    crit = t_ppf(1 - (1 - confidence) / 2, df)
+    diff, se = ma - mb, math.sqrt(se2)
+    pooled = math.sqrt(((len(a) - 1) * va + (len(b) - 1) * vb) / (len(a) + len(b) - 2))
+    return {"n_a": len(a), "n_b": len(b), "mean_a": round(ma, 2), "mean_b": round(mb, 2), "difference": round(diff, 2),
+            "ci_low": round(diff - crit * se, 2), "ci_high": round(diff + crit * se, 2), "confidence": confidence,
+            "df": round(df, 1), "cohens_d": round(diff / pooled, 2) if pooled > 0 else None,
+            "ci_excludes_zero": (diff - crit * se > 0) or (diff + crit * se < 0)}

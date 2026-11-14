@@ -17,7 +17,8 @@ def test_consent_can_be_given_and_withdrawn(client, db, student_user):
     h = auth_headers(student_user)
     assert client.get("/api/pilot/status", headers=h).get_json()["participating"] is False
     assert client.put("/api/pilot/consent", json={"consent": "yes"}, headers=h).status_code == 400
-    assert client.put("/api/pilot/consent", json={"consent": True, "cohort": "control"}, headers=h).get_json() == {"participating": True, "cohort": "control"}
+    # a student cannot pick their own cohort; asking for "control" is ignored
+    assert client.put("/api/pilot/consent", json={"consent": True, "cohort": "control"}, headers=h).get_json() == {"participating": True, "cohort": "pilot"}
     assert client.put("/api/pilot/consent", json={"consent": False}, headers=h).get_json()["participating"] is False
     assert len(client.get("/api/pilot/status", headers=h).get_json()["consent_text"]) >= 3
 
@@ -107,10 +108,10 @@ def test_summary_statistics_and_honest_caveats(client, db, admin_user):
     assert 60 <= s["threshold_calibration"]["threshold"] <= 64
     assert s["learning_gain"]["mean_readiness_change_first_to_exam"] == pytest.approx(10)
     assert set(s["by_cohort"]) == {"pilot", "control"}
-    assert any("Only 13 result" in c for c in s["caveats"]) and not any("no control cohort" in c for c in s["caveats"])
+    assert any("Only 13 result" in c for c in s["caveats"]) and not any("no comparison group" in c.lower() for c in s["caveats"])
 
 
 def test_summary_says_when_there_is_no_control_group_and_handles_empty(client, db, admin_user):
     s = client.get("/api/pilot/admin/summary", headers=auth_headers(admin_user)).get_json()
     assert s["exam_results"] == 0 and s["prediction"]["correlation_readiness_vs_exam"] is None
-    assert any("no control cohort" in c.lower() for c in s["caveats"]) and s["threshold_calibration"] is None
+    assert any("no comparison group" in c.lower() for c in s["caveats"]) and s["threshold_calibration"] is None

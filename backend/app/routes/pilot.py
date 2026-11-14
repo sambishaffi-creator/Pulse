@@ -25,7 +25,7 @@ def consent():
     data = request.get_json(silent=True) or {}
     if not isinstance(data.get("consent"), bool):
         return jsonify({"error": "consent must be true or false."}), 400
-    row = ps.set_consent(g.current_user, data["consent"], str(data.get("cohort") or "pilot"))
+    row = ps.set_consent(g.current_user, data["consent"])      # a student cannot choose their cohort
     return jsonify({"participating": ps.is_participating(g.current_user.id), "cohort": row.cohort if row else None})
 
 
@@ -75,3 +75,49 @@ def admin_summary():
 def admin_export():
     body = ps.export_csv(request.args.get("pass_mark", default=ps.PASS_MARK_DEFAULT, type=float))
     return Response(body, mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=studypulse-pilot-anonymised.csv"})
+
+
+@pilot_bp.get("/calibration")
+@login_required
+def calibration():
+    return jsonify(ps.calibration_status())
+
+
+@pilot_bp.get("/admin/participants")
+@admin_required
+def admin_participants():
+    return jsonify({"participants": ps.list_participants(), "cohorts": list(ps.COHORTS)})
+
+
+@pilot_bp.put("/admin/participants/<int:user_id>/cohort")
+@admin_required
+def admin_set_cohort(user_id):
+    cohort = (request.get_json(silent=True) or {}).get("cohort")
+    row = ps.set_cohort(user_id, cohort)
+    if not row:
+        return jsonify({"error": "Participant not found, or cohort must be 'pilot' or 'control'."}), 400
+    return jsonify({"user_id": user_id, "cohort": row.cohort})
+
+
+@pilot_bp.get("/admin/comparison-scores")
+@admin_required
+def admin_comparison_scores():
+    from app.feature_models import PilotComparisonScore
+    rows = PilotComparisonScore.query.order_by(PilotComparisonScore.id).all()
+    return jsonify({"count": len(rows), "scores": [{"id": r.id, "score_percent": r.score_percent, "pretest_percent": r.pretest_percent, "label": r.label} for r in rows]})
+
+
+@pilot_bp.post("/admin/comparison-scores")
+@admin_required
+def admin_add_comparison_scores():
+    data = request.get_json(silent=True) or {}
+    rows, error = ps.parse_comparison_scores(data.get("scores"))
+    if error:
+        return jsonify({"error": error}), 400
+    return jsonify({"added": ps.add_comparison_scores(rows, str(data.get("label") or "comparison"))}), 201
+
+
+@pilot_bp.delete("/admin/comparison-scores")
+@admin_required
+def admin_clear_comparison_scores():
+    return jsonify({"removed": ps.clear_comparison_scores()})

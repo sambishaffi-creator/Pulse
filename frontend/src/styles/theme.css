@@ -201,3 +201,18 @@ select option{background:var(--surface);color:var(--text-primary)}
 .why-this-time { margin-top: 4px; }
 .why-this-time summary { cursor: pointer; }
 .why-this-time small { display: block; margin-top: 4px; max-width: 46ch; line-height: 1.45; color: var(--text-muted, #64748b); }
+
+/* Honest labels beside risk and readiness figures */
+.honesty-note { margin: 8px 0 12px; padding: 8px 12px; border-left: 3px solid var(--accent, #7c5cff); background: var(--surface-2, rgba(124, 92, 255, .08)); border-radius: 6px; font-size: .9rem; }
+.honesty-note p { margin: 2px 0; }
+
+/* Question screen and pilot admin */
+.qb-grid { display: grid; gap: 12px; }
+.qb-criterion { border: 1px solid var(--border, #cbd5e1); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+.qb-criterion .grid { gap: 8px; }
+.qb-result { margin-top: 10px; padding: 10px; border-radius: 8px; border: 1px solid var(--border, #cbd5e1); }
+.qb-met { color: var(--success, #15803d); }
+.qb-missed { color: var(--danger, #b91c1c); }
+
+/* Text for screen readers only (kept in the page, not shown) */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

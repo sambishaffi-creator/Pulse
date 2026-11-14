@@ -18,6 +18,8 @@ function PilotEvidence(){
    <div><small>Range coverage (aim ≈ 95%)</small><strong style={{fontSize:26,display:'block'}}>{pct(s.prediction.range_coverage)}</strong></div>
    <div><small>High-risk who scored below {s.pass_mark}%</small><strong style={{fontSize:26,display:'block'}}>{pct(s.risk_check.high_risk_who_scored_below_pass_mark)}</strong></div>
   </div>
+  {s.comparison?.result&&<p>Group comparison: StudyPulse group <strong>{s.comparison.result.mean_a}%</strong> (n={s.comparison.result.n_a}) vs comparison <strong>{s.comparison.result.mean_b}%</strong> (n={s.comparison.result.n_b}); difference {s.comparison.result.difference} points, 95% interval {s.comparison.result.ci_low} to {s.comparison.result.ci_high}.</p>}
+  <p><a href="/admin/pilot">Manage participants and comparison scores</a></p>
   {s.threshold_calibration?<p>Best mastery threshold from the data: <strong>{s.threshold_calibration.threshold}%</strong> (current {s.current_threshold}%, n={s.threshold_calibration.n}, Youden J {s.threshold_calibration.j}).</p>:<p>Threshold calibration needs at least 10 results with both passes and fails. Current threshold: {s.current_threshold}%.</p>}
   <ul>{(s.caveats||[]).map(c=><li key={c}>{c}</li>)}</ul></section>
 }

@@ -186,8 +186,10 @@ def overview():
         .scalar()
     )
     goals = AcademicGoal.query.filter_by(user_id=user.id, status="active").all()
+    from app.services import pilot_service as ps
     return jsonify({
         "risk": risks,
+        "risk_interpretation": ps.RISK_NOTE, "risk_calibration": ps.calibration_status(),
         "reviews_due": due,
         "goals": [
             {
@@ -292,7 +294,8 @@ def risk():
             "weights": full["weights"],
             "algorithm": full["algorithm"],
         })
-    return jsonify({"risk": out})
+    from app.services import pilot_service as ps
+    return jsonify({"risk": out, "interpretation": ps.RISK_NOTE, "calibration": ps.calibration_status()})
 
 
 @intelligence_bp.route("/reviews", methods=["GET", "POST"])

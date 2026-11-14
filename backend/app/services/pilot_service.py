@@ -14,12 +14,13 @@ from flask import current_app
 from sqlalchemy import func
 
 from app.extensions import db
-from app.feature_models import ExamResult, PilotParticipant, ReadinessSnapshot
+from app.feature_models import ExamResult, PilotComparisonScore, PilotParticipant, ReadinessSnapshot
 from app.models import QuizSession, ScheduleEntry, Topic, Unit, User
 from app.services import learning_core as lc
 from app.utils.time_utils import utcnow
 
 CONSENT_VERSION = "pilot-2026-11"
+COHORTS = ("pilot", "control")
 PASS_MARK_DEFAULT = 50.0
 
 CONSENT_TEXT = [
@@ -35,19 +36,101 @@ def pseudonym(kind, value):
     return hmac.new(key, f"{kind}:{value}".encode(), hashlib.sha256).hexdigest()[:12]
 
 
-def set_consent(user, consent, cohort="pilot"):
+def set_consent(user, consent, cohort=None):
+    """Record consent. The COHORT (pilot or control) is set by the researcher, never by the student, so a
+    student cannot choose which group they are in. A new participant defaults to "pilot"; an existing
+    participant keeps the cohort they were given."""
     row = PilotParticipant.query.filter_by(user_id=user.id).first()
     if consent:
-        if cohort not in ("pilot", "control"):
-            cohort = "pilot"
         if not row:
-            row = PilotParticipant(user_id=user.id, cohort=cohort, consent_version=CONSENT_VERSION)
+            row = PilotParticipant(user_id=user.id, cohort=cohort if cohort in COHORTS else "pilot", consent_version=CONSENT_VERSION)
             db.session.add(row)
-        row.cohort, row.consent_version, row.consented_at, row.withdrawn_at = cohort, CONSENT_VERSION, utcnow(), None
+        elif cohort in COHORTS:
+            row.cohort = cohort
+        row.consent_version, row.consented_at, row.withdrawn_at = CONSENT_VERSION, utcnow(), None
     elif row:
         row.withdrawn_at = utcnow()
     db.session.commit()
     return row
+
+
+def set_cohort(user_id, cohort):
+    row = PilotParticipant.query.filter_by(user_id=user_id).first()
+    if not row or cohort not in COHORTS:
+        return None
+    row.cohort = cohort
+    db.session.commit()
+    return row
+
+
+def list_participants():
+    rows = (db.session.query(PilotParticipant, User).join(User, User.id == PilotParticipant.user_id)
+            .order_by(PilotParticipant.consented_at.desc()).all())
+    counts = dict(db.session.query(ExamResult.user_id, func.count(ExamResult.id)).group_by(ExamResult.user_id).all())
+    return [{"user_id": u.id, "name": u.name, "email": u.email, "cohort": p.cohort, "withdrawn": p.withdrawn_at is not None,
+             "consented_at": p.consented_at.isoformat() if p.consented_at else None, "exam_results": counts.get(u.id, 0)}
+            for p, u in rows]
+
+
+MAX_COMPARISON_ROWS = 500
+
+
+def parse_comparison_scores(raw):
+    """Accept a list of numbers, a list of {score_percent, pretest_percent}, or pasted text with one score per
+    line ("62" or "62, 48" = exam, then pre-test).  Returns (rows, error)."""
+    items = []
+    if isinstance(raw, str):
+        raw = [ln for ln in raw.replace(";", "\n").splitlines() if ln.strip()]
+    if not isinstance(raw, list) or not raw:
+        return None, "Give at least one score."
+    for i, item in enumerate(raw, 1):
+        try:
+            if isinstance(item, dict):
+                score, pre = item.get("score_percent"), item.get("pretest_percent")
+            elif isinstance(item, str):
+                parts = [x for x in item.replace("%", "").replace("\t", ",").split(",") if x.strip()]
+                score, pre = parts[0], (parts[1] if len(parts) > 1 else None)
+            else:
+                score, pre = item, None
+            score = float(score)
+            pre = float(pre) if pre not in (None, "") else None
+        except (TypeError, ValueError, IndexError):
+            return None, f"Line {i} is not a number."
+        if not 0 <= score <= 100 or (pre is not None and not 0 <= pre <= 100):
+            return None, f"Line {i}: scores must be from 0 to 100."
+        items.append((score, pre))
+    if len(items) > MAX_COMPARISON_ROWS:
+        return None, f"At most {MAX_COMPARISON_ROWS} scores at a time."
+    return items, None
+
+
+def add_comparison_scores(rows, label="comparison"):
+    for score, pre in rows:
+        db.session.add(PilotComparisonScore(label=(label or "comparison")[:40], score_percent=score, pretest_percent=pre))
+    db.session.commit()
+    return len(rows)
+
+
+def clear_comparison_scores():
+    n = PilotComparisonScore.query.delete()
+    db.session.commit()
+    return n
+
+
+# ---------------------------------------------------------------- honesty labels shown next to every risk / readiness figure
+CALIBRATION_MIN_RESULTS = 30
+RISK_NOTE = "A weighted warning score from 0 to 100. It is not a probability that you will fail."
+READINESS_NOTE = "A planning estimate of how prepared you are, shown as a range. It is not a prediction of your exam mark."
+
+
+def calibration_status():
+    """Has StudyPulse been compared with enough real exam results to say anything about its accuracy?"""
+    n = len(_consented_rows())
+    if n < CALIBRATION_MIN_RESULTS:
+        return {"status": "insufficient_calibration_data", "n_results": n, "needed": CALIBRATION_MIN_RESULTS,
+                "message": f"Not yet checked against real exam results ({n} of {CALIBRATION_MIN_RESULTS} needed). Treat these figures as guidance, not measurements."}
+    return {"status": "compared_with_real_results", "n_results": n, "needed": CALIBRATION_MIN_RESULTS,
+            "message": f"Compared with {n} real exam results in the pilot. Accuracy is reported in the pilot summary."}
 
 
 def is_participating(user_id):
@@ -173,11 +256,23 @@ def summary(pass_mark=PASS_MARK_DEFAULT):
         "threshold_calibration": lc.calibrate_threshold([(r.mean_mastery_before, r.score_percent) for r in results], pass_mark=pass_mark),
         "current_threshold": lc.MASTERY_THRESHOLD_DEFAULT,
     }
+    # Group comparison: app users (pilot cohort) against everyone in the comparison group (control cohort that
+    # recorded results in the app, plus anonymous scores an admin entered).
+    app_scores = [r.score_percent for r, p in pairs if p.cohort == "pilot"]
+    external = PilotComparisonScore.query.all()
+    comp_scores = [r.score_percent for r, p in pairs if p.cohort == "control"] + [e.score_percent for e in external]
+    comparison = lc.welch_compare(app_scores, comp_scores)
+    out["comparison"] = {"app_group_n": len(app_scores), "comparison_group_n": len(comp_scores), "external_scores": len(external),
+                         "result": comparison, "adjusted_for_pretest": False}
     caveats = []
+    if comparison is None:
+        caveats.append("Group comparison needs at least 2 scores in each group.")
+    else:
+        caveats.append("The group difference is NOT adjusted for pre-test scores; adjust in a spreadsheet if the groups started differently.")
     if len(results) < 30:
         caveats.append(f"Only {len(results)} result(s): treat every figure as a pilot signal, not proof.")
-    if "control" not in cohorts or "pilot" not in cohorts:
-        caveats.append("There is no control cohort, so any improvement cannot be attributed to StudyPulse.")
+    if "control" not in cohorts and not external:
+        caveats.append("There is no comparison group, so any improvement cannot be attributed to StudyPulse.")
     if out["threshold_calibration"] is None:
         caveats.append("Threshold calibration needs at least 10 results with both passes and fails.")
     caveats.append("Students choose whether to take part, which can bias who is in the sample.")
