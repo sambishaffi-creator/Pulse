@@ -648,6 +648,7 @@ class ExamResult(db.Model):
     quizzes_taken = db.Column(db.Integer, nullable=True)
     completion_rate = db.Column(db.Float, nullable=True)
     readiness_first = db.Column(db.Float, nullable=True)       # earliest readiness snapshot, for learning gain
+    prediction_source = db.Column(db.String(24), nullable=True)  # "snapshot_before_exam" or "computed_when_recorded"
     __table_args__ = (db.UniqueConstraint("user_id", "unit_id", name="uq_exam_result_user_unit"),)
 
 
@@ -660,3 +661,17 @@ class PilotComparisonScore(db.Model):
     score_percent = db.Column(db.Float, nullable=False)
     pretest_percent = db.Column(db.Float, nullable=True)
     added_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+
+
+class PilotSurvey(db.Model):
+    """Five 1-to-5 ratings from a participating student, and an optional comment."""
+    __tablename__ = "pilot_surveys"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    useful = db.Column(db.Integer, nullable=False)
+    clear_plan = db.Column(db.Integer, nullable=False)
+    trust_predictions = db.Column(db.Integer, nullable=False)
+    easy_to_use = db.Column(db.Integer, nullable=False)
+    would_recommend = db.Column(db.Integer, nullable=False)
+    comment = db.Column(db.String(500), nullable=True)
+    updated_at = db.Column(db.DateTime, default=utcnow, nullable=False)

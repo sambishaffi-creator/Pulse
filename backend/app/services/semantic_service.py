@@ -204,7 +204,8 @@ def refine_results(questions, pairs, results, budget=None):
     budget = budget or JudgeBudget()
     refined = []
     for text, (answer, reference), result in zip(questions, pairs, results):
-        needs_judge = bool(str(answer or "").strip()) and 0.35 <= result.get("confidence", 0.0) < 0.75
+        from app.services.fuzzy_grader import BORDERLINE_HIGH, BORDERLINE_LOW
+        needs_judge = bool(str(answer or "").strip()) and BORDERLINE_LOW <= result.get("confidence", 0.0) < BORDERLINE_HIGH
         verdict = judge_answer(text, reference, answer) if needs_judge and budget.take() else None
         refined.append(apply_judge(result, verdict) if verdict else result)
     return refined

@@ -19,7 +19,7 @@ It is lexical evidence, not understanding, so two guards protect it:
 """
 import re
 
-from app.services.text_similarity import has_negation_mismatch, negation_count, porter_stem, synonym_expand, tokenize
+from app.services.text_similarity import has_negation_mismatch, negation_count, stem_word, synonym_expand, tokenize
 
 PASS_FRACTION = 0.55          # same boundary the single-reference grader uses
 GATE_CAP = 0.25
@@ -35,7 +35,7 @@ def _uk(word):
 
 
 def _stems(words):
-    return {porter_stem(_uk(w)) if w.isalpha() else w for w in words}
+    return {stem_word(_uk(w)) for w in words}
 
 
 def _answer_stems(answer):

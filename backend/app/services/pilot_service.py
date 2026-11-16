@@ -8,13 +8,13 @@ import csv
 import hashlib
 import hmac
 import io
-from datetime import date
+from datetime import date, datetime, time, timedelta
 
 from flask import current_app
 from sqlalchemy import func
 
 from app.extensions import db
-from app.feature_models import ExamResult, PilotComparisonScore, PilotParticipant, ReadinessSnapshot
+from app.feature_models import ExamResult, PilotComparisonScore, PilotParticipant, PilotSurvey, ReadinessSnapshot
 from app.models import QuizSession, ScheduleEntry, Topic, Unit, User
 from app.services import learning_core as lc
 from app.utils.time_utils import utcnow
@@ -138,12 +138,51 @@ def is_participating(user_id):
     return bool(row and row.withdrawn_at is None)
 
 
-def _freeze(user, unit):
-    """StudyPulse's view of the student on exam day."""
+SNAPSHOT_MAX_AGE_DAYS = 120
+
+
+def prediction_for(user_id, unit_id, taken_on):
+    """The readiness StudyPulse had recorded BEFORE the exam: the latest snapshot on or before the exam day, not
+    older than SNAPSHOT_MAX_AGE_DAYS. Using a snapshot taken before the exam keeps the prediction honest; a
+    figure computed after the exam (when the student types the result in) could be contaminated by hindsight."""
+    end = datetime.combine(taken_on, time.max)
+    return (ReadinessSnapshot.query.filter(ReadinessSnapshot.user_id == user_id, ReadinessSnapshot.unit_id == unit_id,
+                                           ReadinessSnapshot.calculated_at <= end,
+                                           ReadinessSnapshot.calculated_at >= end - timedelta(days=SNAPSHOT_MAX_AGE_DAYS))
+            .order_by(ReadinessSnapshot.calculated_at.desc()).first())
+
+
+def snapshot_job(today=None):
+    """Scheduled job: for consenting students, record a readiness snapshot for every unit whose exam is within 60
+    days and that has none in the last 2 days, so that a prediction exists BEFORE the exam happens."""
+    from app.models import Semester
+    from app.services.v13_engine import compute_readiness, refresh_user_mastery
+    from app.utils.time_utils import local_today
+    today = today or local_today()
+    made = 0
+    for p in PilotParticipant.query.filter(PilotParticipant.withdrawn_at.is_(None)).all():
+        units = (Unit.query.join(Semester, Semester.id == Unit.semester_id)
+                 .filter(Semester.user_id == p.user_id, Unit.exam_date >= today, Unit.exam_date <= today + timedelta(days=60)).all())
+        if not units:
+            continue
+        refresh_user_mastery(p.user_id)
+        for u in units:
+            recent = ReadinessSnapshot.query.filter(ReadinessSnapshot.user_id == p.user_id, ReadinessSnapshot.unit_id == u.id,
+                                                    ReadinessSnapshot.calculated_at >= utcnow() - timedelta(days=2)).first()
+            if not recent:
+                snap = compute_readiness(p.user_id, u.id, commit=True)
+                made += 1 if snap is not None else 0
+    return {"snapshots": made}
+
+
+def _freeze(user, unit, sat_on=None):
+    """StudyPulse's view of the student on exam day, preferring a snapshot recorded before the exam."""
     from app.services.risk_service import compute_unit_risk
     from app.services.v13_engine import compute_readiness, completion_counts, refresh_user_mastery
     refresh_user_mastery(user.id)
-    snap = compute_readiness(user.id, unit.id)
+    before = prediction_for(user.id, unit.id, sat_on) if sat_on else None
+    snap = before or compute_readiness(user.id, unit.id)
+    source = "snapshot_before_exam" if before else "computed_when_recorded"
     rng = (snap.evidence or {}).get("range") or {}
     topic_ids = [t.id for t in unit.topics]
     first = (ReadinessSnapshot.query.filter_by(user_id=user.id, unit_id=unit.id)
@@ -162,7 +201,7 @@ def _freeze(user, unit):
     return {"readiness_before": snap.readiness_score, "readiness_low": rng.get("low"), "readiness_high": rng.get("high"),
             "mean_mastery_before": risk["mastery"], "risk_level_before": risk["level"], "study_minutes": minutes,
             "quizzes_taken": quizzes, "completion_rate": round(done / (done + missed), 3) if (done + missed) else None,
-            "readiness_first": first.readiness_score if first else None}
+            "readiness_first": first.readiness_score if first else None, "prediction_source": source}
 
 
 def record_exam_result(user, unit, score_percent, sat_on=None):
@@ -172,7 +211,7 @@ def record_exam_result(user, unit, score_percent, sat_on=None):
         row = ExamResult(user_id=user.id, unit_id=unit.id, score_percent=score_percent, sat_on=sat_on)
         db.session.add(row)
     row.score_percent, row.sat_on, row.recorded_at = float(score_percent), sat_on, utcnow()
-    for k, v in _freeze(user, unit).items():
+    for k, v in _freeze(user, unit, sat_on).items():
         setattr(row, k, v)
     db.session.commit()
     return row
@@ -184,7 +223,7 @@ def result_dict(r):
             "predicted_range": [r.readiness_low, r.readiness_high] if r.readiness_low is not None else None,
             "error": round(r.readiness_before - r.score_percent, 1) if r.readiness_before is not None else None,
             "inside_range": (r.readiness_low <= r.score_percent <= r.readiness_high) if r.readiness_low is not None else None,
-            "risk_level_before": r.risk_level_before}
+            "risk_level_before": r.risk_level_before, "prediction_source": r.prediction_source}
 
 
 def _consented_rows():
@@ -264,7 +303,13 @@ def summary(pass_mark=PASS_MARK_DEFAULT):
     comparison = lc.welch_compare(app_scores, comp_scores)
     out["comparison"] = {"app_group_n": len(app_scores), "comparison_group_n": len(comp_scores), "external_scores": len(external),
                          "result": comparison, "adjusted_for_pretest": False}
+    snap_based = sum(1 for r in results if r.prediction_source == "snapshot_before_exam")
+    out["prediction"]["snapshot_before_exam"] = snap_based
+    out["prediction"]["computed_after_exam"] = len(results) - snap_based
+    out["survey"] = survey_summary()
     caveats = []
+    if len(results) - snap_based > 0:
+        caveats.append(f"{len(results) - snap_based} of {len(results)} prediction(s) were computed when the result was entered, not before the exam, so they may be flattered by hindsight.")
     if comparison is None:
         caveats.append("Group comparison needs at least 2 scores in each group.")
     else:
@@ -278,3 +323,31 @@ def summary(pass_mark=PASS_MARK_DEFAULT):
     caveats.append("Students choose whether to take part, which can bias who is in the sample.")
     out["caveats"] = caveats
     return out
+
+
+# ---------------------------------------------------------------- survey
+SURVEY_ITEMS = ("useful", "clear_plan", "trust_predictions", "easy_to_use", "would_recommend")
+
+
+def save_survey(user_id, data):
+    """Validate five 1-to-5 ratings (and an optional comment). Returns (row, error)."""
+    ratings = {}
+    for k in SURVEY_ITEMS:
+        v = data.get(k)
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 5:
+            return None, f"{k} must be a whole number from 1 to 5."
+        ratings[k] = v
+    comment = str(data.get("comment") or "").strip()[:500] or None
+    row = PilotSurvey.query.filter_by(user_id=user_id).first() or PilotSurvey(user_id=user_id)
+    for k, v in ratings.items():
+        setattr(row, k, v)
+    row.comment, row.updated_at = comment, utcnow()
+    db.session.add(row)
+    db.session.commit()
+    return row, None
+
+
+def survey_summary():
+    rows = (db.session.query(PilotSurvey).join(PilotParticipant, PilotParticipant.user_id == PilotSurvey.user_id)
+            .filter(PilotParticipant.withdrawn_at.is_(None)).all())
+    return {"n": len(rows), "means": {k: _mean([getattr(r, k) for r in rows]) for k in SURVEY_ITEMS} if rows else None}

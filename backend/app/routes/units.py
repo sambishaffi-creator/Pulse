@@ -84,13 +84,19 @@ def update_unit(unit_id):
         if data["difficulty_level"] not in VALID_DIFFICULTIES:
             return jsonify({"error": "Difficulty must be Low, Medium, or High."}), 400
         unit.difficulty_level = data["difficulty_level"]
+    exam_changed = False
     if "exam_date" in data:
         try:
-            unit.exam_date = _parse_date(data["exam_date"])
+            new_date = _parse_date(data["exam_date"])
         except (ValueError, TypeError):
             return jsonify({"error": "Invalid exam date."}), 400
+        exam_changed = new_date != unit.exam_date
+        unit.exam_date = new_date
 
     db.session.commit()
+    if exam_changed:        # the plan is built around exam dates: rebuild it only when the date really moved
+        from app.services.session_reminders import replan_schedules
+        replan_schedules({g.current_user.id})
     return jsonify({"message": "Unit updated.", "unit": unit.as_dict()}), 200
 
 

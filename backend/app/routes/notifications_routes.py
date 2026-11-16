@@ -12,11 +12,14 @@ notifications_bp = Blueprint("notifications", __name__, url_prefix="/api/notific
 def _refresh_schedule_notifications(user):
     """Lazy reminder engine; NotificationContext polls this endpoint regularly.
     The same logic also runs on a schedule (see app/tasks.py)."""
-    from app.services.session_reminders import process_entries
+    from app.services.session_reminders import process_entries, replan_schedules
     pending = ScheduleEntry.query.filter_by(user_id=user.id, status="Pending").all()
-    missed, reminded = process_entries(pending)
-    if missed or reminded:
+    replan = set()
+    missed, reminded = process_entries(pending, replan_users=replan)
+    if missed or reminded or replan:
         db.session.commit()
+    if replan:
+        replan_schedules(replan)
 
 
 @notifications_bp.get("")

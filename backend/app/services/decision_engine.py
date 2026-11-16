@@ -111,7 +111,9 @@ def compute_topic_priority(user, topic, persist=True):
     review_due = bool(review and review.due_at and review.due_at <= utcnow())
     review_score = 75.0 if review_due else 0.0
 
-    # Weights are explicit and inspectable. They sum to 100.
+    # Weights are explicit and inspectable. They sum to 102.5, not 100: the last term (evidence freshness) was added on
+    # top of nine weights that already total 100. The final score is clamped to 100, and the freshness term is small
+    # (0.5 or 1.75 points), so the effect is minor; the weights are left unchanged to keep scores comparable over time.
     components = {
         "mastery_gap": mastery_gap * 0.25,
         "exam_urgency": _exam_urgency(days) * 0.20,

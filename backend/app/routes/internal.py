@@ -35,7 +35,7 @@ def run_scheduled_jobs(secret):
     expected = str(current_app.config.get("CRON_SECRET") or "")
     if len(expected) < 24 or not hmac.compare_digest(secret, expected):
         return jsonify({"error": "Not found."}), 404
-    from app.services import email_service, payment_service, semantic_service
+    from app.services import email_service, payment_service, pilot_service, semantic_service
     from app.services.session_reminders import process_all_pending
     from app import tasks
     jobs = {
@@ -45,6 +45,7 @@ def run_scheduled_jobs(secret):
         "purge_unverified_and_old_sessions": tasks.purge_unverified_accounts_task,
         "drain_email_outbox": email_service.drain_email_outbox,
         "cleanup_old_email_data": email_service.cleanup_email_data,
+        "pilot_readiness_snapshots": pilot_service.snapshot_job,
     }
     if semantic_service.embeddings_enabled():
         jobs["embed_new_passages"] = lambda: tasks.embed_new_fragments_task(limit=50)

@@ -177,7 +177,7 @@ function Readiness({ unit }) {
         {proj.no_study_forecast != null && proj.days_to_exam != null && <p className="card-subtitle">If you study nothing more, forgetting is expected to bring readiness to about {proj.no_study_forecast}% by exam day ({proj.days_to_exam} days).</p>}
         {proj.learning_rate && <p className="card-subtitle">{proj.learning_rate.personalised ? `Using your own learning speed, measured from ${proj.learning_rate.observations} quiz-to-quiz interval(s)` : 'Using a typical learning speed until you have studied and re-tested'}, and assuming you complete about {Math.round((proj.completion_rate ?? 0.8) * 100)}% of planned sessions.</p>}
         <p>{proj.minutes_needed_for_target === 0 ? 'You are already at or above your target.'
-          : proj.minutes_needed_for_target == null ? 'This target is not reachable within 100 hours under the model\'s assumptions.'
+          : proj.minutes_needed_for_target == null ? 'This target cannot be reached by study time alone at your current learning rate (checked up to 100 hours).'
           : `About ${proj.minutes_needed_for_target} minutes (${(proj.minutes_needed_for_target / 60).toFixed(1)} h) to reach ${target}%.`}</p>
         <table><thead><tr><th>Topic</th><th>Now</th><th>Projected</th></tr></thead>
           <tbody>{proj.per_topic.map((t) => <tr key={t.topic_id}><td>{t.topic_name}</td><td>{t.mastery}%</td><td>{t.projected}%</td></tr>)}</tbody></table>
@@ -278,6 +278,7 @@ function ConceptMap({ unit }) {
   const shown = topics.filter((t) => topicIds.has(t.topic_id))
   return <div>
     {graph.limitations?.map((l, i) => <div key={i} className="card"><p className="card-subtitle">{l}</p></div>)}
+    {(graph.study_hints || []).length > 0 && <div className="card" style={{ marginBottom: 12 }}><h3>Use what you know</h3>{graph.study_hints.map((h, i) => <p key={i}>{h.text}</p>)}</div>}
     {shown.length === 0 ? <EmptyState message="No topics yet." /> : shown.map((t) => {
       const mine = concepts.filter((c) => c.topic_id === t.topic_id)
       const ids = new Set(mine.map((c) => c.id))
@@ -289,7 +290,7 @@ function ConceptMap({ unit }) {
           <p style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{mine.sort((a, b) => b.importance - a.importance).map((c) =>
             <span key={c.id} className="badge-pill badge-medium" title={`Importance ${Math.round(c.importance * 100)}%`}>{c.label}</span>)}</p>}
         {rel.length > 0 && <details><summary>{rel.length} relationship(s)</summary>{rel.map((e, i) =>
-          <p key={i} className="card-subtitle">{label[e.from]} <em>{String(e.relation).replaceAll('_', ' ')}</em> {label[e.to]}</p>)}</details>}
+          <p key={i} className="card-subtitle">{label[e.from]} <em>{String(e.relation).replaceAll('_', ' ')}</em> {label[e.to]}{e.relation === 'related_across_units' ? ` (another unit; shared ideas: ${(e.shared_terms || []).slice(0, 4).join(', ')}; ${Math.round((e.confidence || 0) * 100)}% similar)` : ''}</p>)}</details>}
       </div>
     })}
   </div>

@@ -20,6 +20,7 @@ string match would give - while remaining 100% rule-based and explainable
 (no ML/AI model is trained or used).
 """
 from app.services.text_similarity import (
+    tokenize,
     levenshtein_ratio, token_overlap_ratio, keyword_recall,
     has_negation_mismatch, has_antonym_conflict, multi_item_recall,
 )
@@ -51,30 +52,10 @@ def _fuzzify(x):
 _OUTPUT = {"reject": 5, "weak": 35, "partial": 60, "strong": 82, "full": 97}
 
 
-def _grade_single(student_answer: str, correct_answer: str) -> dict:
-    """
-    Returns a dict:
-        {
-          "confidence": float in [0,1],     # fuzzy correctness confidence
-          "is_correct": bool,                # confidence >= acceptance threshold
-          "signals": {...}                   # the three raw similarity scores (for transparency/debugging)
-        }
-    """
-    if not student_answer or not student_answer.strip():
-        return {"confidence": 0.0, "is_correct": False, "signals": {"edit": 0.0, "overlap": 0.0, "recall": 0.0}}
-
-    edit = levenshtein_ratio(student_answer, correct_answer)
-    overlap = token_overlap_ratio(student_answer, correct_answer)
-    recall = keyword_recall(student_answer, correct_answer)
-
-    # If the correct answer is itself a list ("designing, launching, and
-    # running a new business"), score partial credit per-item rather than
-    # treating the whole phrase as one all-or-nothing blob - a student who
-    # names 2 of 3 items deserves more credit than one who names none.
-    list_recall = multi_item_recall(student_answer, correct_answer)
-    if list_recall is not None:
-        recall = max(recall, list_recall)
-
+def _raw_confidence(edit, overlap, recall):
+    """The Mamdani rule base on the three signals. Its output tops out below 1.0 because the output singletons
+    are spread over 0..100 and defuzzification averages them, so the best possible raw value is measured
+    once (_CEILING) and used to scale every result: a perfect answer must be exactly 1.0."""
     edit_m = _fuzzify(edit)
     overlap_m = _fuzzify(overlap)
     recall_m = _fuzzify(recall)
@@ -106,7 +87,62 @@ def _grade_single(student_answer: str, correct_answer: str) -> dict:
     activations.append((_OUTPUT["reject"], min(edit_m["poor"], overlap_m["poor"], recall_m["poor"])))
 
     crisp_0_100 = centroid_defuzzify(activations, domain_min=0, domain_max=100, steps=101)
-    confidence = crisp_0_100 / 100.0
+    return crisp_0_100 / 100.0
+
+
+_CEILING = _raw_confidence(1.0, 1.0, 1.0)      # about 0.8735; measured, not assumed
+
+# Marking boundaries (all on the normalised 0..1 confidence scale).
+ACCEPT = 0.63            # at or above: counts as correct (the old 0.55 raw boundary, rescaled by the ceiling)
+CREDIT_FLOOR = 0.50      # below this an answer earns nothing ("Cambridge" for "Paris" used to earn 35%)
+CREDIT_FULL = 0.90       # at or above this an answer earns full credit
+BORDERLINE_LOW, BORDERLINE_HIGH = 0.40, 0.86   # an optional second opinion is asked for answers in this band
+
+
+def credit_for(result) -> float:
+    """Credit (0..1) one answer contributes to a quiz total: a straight-line ramp between CREDIT_FLOOR and
+    CREDIT_FULL for word-based marks; the judge's verdict for AI-checked answers; the rubric score for rubric marks."""
+    method = result.get("method")
+    if method == "ai":
+        return 1.0 if result.get("is_correct") else 0.5 if result.get("partial") else 0.0
+    conf = float(result.get("confidence", 0.0))
+    if method == "rubric":
+        return max(0.0, min(1.0, conf))
+    return max(0.0, min(1.0, (conf - CREDIT_FLOOR) / (CREDIT_FULL - CREDIT_FLOOR)))
+
+
+def _grade_single(student_answer: str, correct_answer: str) -> dict:
+    """
+    Returns a dict:
+        {
+          "confidence": float in [0,1],     # fuzzy correctness confidence
+          "is_correct": bool,                # confidence >= acceptance threshold
+          "signals": {...}                   # the three raw similarity scores (for transparency/debugging)
+        }
+    """
+    if not student_answer or not student_answer.strip():
+        return {"confidence": 0.0, "is_correct": False, "signals": {"edit": 0.0, "overlap": 0.0, "recall": 0.0}}
+
+    if not tokenize(correct_answer):
+        # A reference with no content words (empty, or only fillers such as "The" or "It is the") would make
+        # keyword recall vacuously perfect and accept ANY answer. Only an exact match can be trusted then.
+        same = " ".join(student_answer.lower().split()) == " ".join(str(correct_answer).lower().split()) and bool(str(correct_answer).strip())
+        return {"confidence": 1.0 if same else 0.0, "is_correct": same,
+                "signals": {"edit": 1.0 if same else 0.0, "overlap": 0.0, "recall": 0.0, "reference_has_no_keywords": True}}
+
+    edit = levenshtein_ratio(student_answer, correct_answer)
+    overlap = token_overlap_ratio(student_answer, correct_answer)
+    recall = keyword_recall(student_answer, correct_answer)
+
+    # If the correct answer is itself a list ("designing, launching, and
+    # running a new business"), score partial credit per-item rather than
+    # treating the whole phrase as one all-or-nothing blob - a student who
+    # names 2 of 3 items deserves more credit than one who names none.
+    list_recall = multi_item_recall(student_answer, correct_answer)
+    if list_recall is not None:
+        recall = max(recall, list_recall)
+
+    confidence = min(1.0, _raw_confidence(edit, overlap, recall) / _CEILING)
 
     # Negation override: if the two answers disagree in negation parity
     # (e.g. one says "reduces redundancy", the other "increases
@@ -118,11 +154,11 @@ def _grade_single(student_answer: str, correct_answer: str) -> dict:
     if negation_flagged or antonym_flagged:
         confidence = min(confidence, 0.25)
 
-    # Acceptance threshold: >=0.55 counts as "correct". This intentionally
+    # Acceptance threshold: ACCEPT (0.63 on the normalised scale, the same boundary as the old 0.55 raw) counts as "correct". This intentionally
     # sits between "partial" (60) and rewards keyword-recall-heavy answers,
     # matching how a lenient-but-fair human grader would mark short-answer
     # revision questions.
-    is_correct = confidence >= 0.55
+    is_correct = confidence >= ACCEPT
 
     return {
         "confidence": round(confidence, 3),
@@ -149,6 +185,7 @@ def grade_answer(student_answer: str, correct_answer: str, alternatives=None, ru
     best["matched_reference"] = best_i
     best["matched_text"] = refs[best_i]
     best["references_checked"] = len(refs)
+    best["method"] = "reference"
     if rubric:
         # A rubric is the author's own statement of what a good answer contains; the better of the two
         # marks stands, and the criterion-by-criterion feedback is kept either way.
@@ -172,9 +209,8 @@ def score_quiz(pairs) -> dict:
 
 
 def aggregate_percentage(results) -> float:
-    """Overall percentage. Partial credit contributes proportionally to its confidence
-    rather than an all-or-nothing point, giving a fairer aggregate percentage."""
+    """Overall percentage: the mean of each answer's credit_for(). Partial credit counts in proportion, and
+    answers below CREDIT_FLOOR earn nothing, so a quiz of unrelated answers cannot add up to a respectable score."""
     if not results:
         return 0.0
-    total = sum(r["confidence"] if r["confidence"] > 0.3 else 0.0 for r in results)
-    return round((total / len(results)) * 100, 2)
+    return round(sum(credit_for(r) for r in results) / len(results) * 100, 2)

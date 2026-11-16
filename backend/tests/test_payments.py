@@ -233,7 +233,10 @@ def test_scheduled_job_flags_missed_and_sends_reminders(app, setup):
     assert stats["missed"] == 1 and stats["reminded"] == 1
     kinds = {n.type for n in Notification.query.filter_by(user_id=setup["user"]).all()}
     assert {"session_missed", "session_reminder"} <= kinds
-    assert process_all_pending() == {"checked": 2, "missed": 0, "reminded": 0}      # never notifies twice
+    db.session.refresh(past)
+    assert past.status == "Missed"                                                   # the status really changes now
+    again = process_all_pending()
+    assert again["missed"] == 0 and again["reminded"] == 0                          # never notifies twice
 
 
 def test_allow_list_accepts_cidr_ranges_and_ignores_malformed_entries(app):

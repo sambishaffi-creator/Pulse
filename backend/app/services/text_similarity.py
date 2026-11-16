@@ -243,8 +243,17 @@ def porter_stem(word: str) -> str:
     return word
 
 
+def _drop_adverb_ending(word):
+    """"uniquely" -> "unique": long words ending in -ely are adverbs of an adjective the notes use."""
+    return word[:-2] if len(word) >= 7 and word.endswith("ely") else word
+
+
+def stem_word(word):
+    return porter_stem(_drop_adverb_ending(word)) if word.isalpha() else word
+
+
 def stem_tokens(tokens):
-    return [porter_stem(t) if t.isalpha() else t for t in tokens]
+    return [stem_word(t) for t in tokens]
 
 
 # ---------------------------------------------------------------------------
@@ -310,6 +319,22 @@ _ANTONYM_STEM_PAIRS = {
 }
 
 
+# Confusable and opposite word pairs worth catching in revision answers. Converted to stems when the module loads.
+_ANTONYM_WORD_PAIRS = [
+    ("unique", "duplicate"), ("allow", "disallow"), ("primary", "foreign"), ("mitosis", "meiosis"),
+    ("synchronous", "asynchronous"), ("internal", "external"), ("static", "dynamic"), ("public", "private"),
+    ("input", "output"), ("encrypt", "decrypt"), ("serial", "parallel"), ("centralised", "decentralised"),
+    ("inheritance", "composition"), ("stack", "queue"), ("compile", "interpret"), ("horizontal", "vertical"),
+    ("positive", "negative"), ("maximum", "minimum"), ("early", "late"), ("open", "closed"), ("simple", "complex"),
+    ("supply", "demand"), ("asset", "liability"), ("inflation", "deflation"), ("qualitative", "quantitative"),
+    ("independent", "dependent"), ("necessary", "sufficient"), ("single", "multiple"), ("cause", "effect"),
+]
+for _x, _y in _ANTONYM_WORD_PAIRS:
+    _sx, _sy = porter_stem(_x), porter_stem(_y)
+    _ANTONYM_STEM_PAIRS.setdefault(_sx, set()).add(_sy)
+    _ANTONYM_STEM_PAIRS.setdefault(_sy, set()).add(_sx)
+
+
 def has_antonym_conflict(a: str, b: str) -> bool:
     """True if text `a` contains the stemmed antonym of some word actually
     present in text `b` (or vice versa) - e.g. one answer says
@@ -319,7 +344,9 @@ def has_antonym_conflict(a: str, b: str) -> bool:
     stems_b = set(stem_tokens(tokenize(b)))
     for word in stems_a:
         antonyms = _ANTONYM_STEM_PAIRS.get(word)
-        if antonyms and (antonyms & stems_b):
+        # Conflict only when the reference has the opposite word AND the answer does not also use it:
+        # an answer that mentions both "primary" and "foreign" is contrasting them, not contradicting.
+        if antonyms and ((antonyms & stems_b) - stems_a):
             return True
     return False
 
@@ -421,7 +448,7 @@ def keyword_recall(answer: str, correct: str) -> float:
     stemmed_answer_tokens = set(stem_tokens(answer_tokens))
     hits = 0
     for ct in correct_tokens:
-        stemmed_ct = porter_stem(ct) if ct.isalpha() else ct
+        stemmed_ct = stem_word(ct)
         if (ct in answer_tokens
                 or stemmed_ct in stemmed_answer_tokens
                 or any(ct in SYNONYMS.get(a, set()) for a in answer_tokens)):

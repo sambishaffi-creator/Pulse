@@ -46,12 +46,17 @@ describe('launch screen in index.html', () => {
 })
 
 describe('dismissLaunchSplash', () => {
-  let doc, win, splash
+  let doc, win, splash, store
+  const faded = () => splash.classList.contains('sp-splash--out')
   beforeEach(() => {
     vi.useFakeTimers()
     document.body.innerHTML = '<div id="sp-splash"></div><div id="root"></div>'
-    doc = document; splash = document.getElementById('sp-splash')
-    win = { matchMedia: () => ({ matches: false }), navigator: {}, setTimeout: (f, ms) => setTimeout(f, ms) }
+    doc = document; splash = document.getElementById('sp-splash'); store = {}
+    win = {
+      matchMedia: () => ({ matches: false }), navigator: {}, location: { search: '' },
+      sessionStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v } },
+      setTimeout: (f, ms) => setTimeout(f, ms),
+    }
   })
   afterEach(() => vi.useRealTimers())
 
@@ -60,33 +65,58 @@ describe('dismissLaunchSplash', () => {
     expect(dismissLaunchSplash(document, win, () => 0)).toBe(false)
   })
 
-  it('lets a normal browser visit beat for about 0.7 s, then fades out and removes it', () => {
+  it('an ordinary browser load only covers the loading flash (about 0.4 s), then fades out and is removed', () => {
     expect(dismissLaunchSplash(doc, win, () => 100)).toBe(true)
-    vi.advanceTimersByTime(599); expect(splash.classList.contains('sp-splash--out')).toBe(false)
-    vi.advanceTimersByTime(2); expect(splash.classList.contains('sp-splash--out')).toBe(true)
+    vi.advanceTimersByTime(299); expect(faded()).toBe(false)
+    vi.advanceTimersByTime(2); expect(faded()).toBe(true)
     vi.advanceTimersByTime(450); expect(document.getElementById('sp-splash')).toBeNull()
   })
 
-  it('lets an installed app beat longer, because it is the first thing the person sees', () => {
+  it('the first launch of an installed app in a session gets the full heartbeat (about 1.8 s)', () => {
     win.matchMedia = (q) => ({ matches: q.includes('standalone') })
     dismissLaunchSplash(doc, win, () => 100)
-    vi.advanceTimersByTime(1600); expect(splash.classList.contains('sp-splash--out')).toBe(false)
-    vi.advanceTimersByTime(200); expect(splash.classList.contains('sp-splash--out')).toBe(true)
+    vi.advanceTimersByTime(1600); expect(faded()).toBe(false)
+    vi.advanceTimersByTime(200); expect(faded()).toBe(true)
+    expect(store.sp_splash_seen).toBe('1')
+  })
+
+  it('a second load of the installed app in the same session is quick', () => {
+    win.matchMedia = (q) => ({ matches: q.includes('standalone') })
+    store.sp_splash_seen = '1'
+    dismissLaunchSplash(doc, win, () => 100)
+    vi.advanceTimersByTime(301); expect(faded()).toBe(true)
   })
 
   it('treats iOS home-screen launches as installed', () => {
     win.navigator = { standalone: true }
     dismissLaunchSplash(doc, win, () => 100)
-    vi.advanceTimersByTime(1000); expect(splash.classList.contains('sp-splash--out')).toBe(false)
+    vi.advanceTimersByTime(1000); expect(faded()).toBe(false)
   })
 
-  it('is quick for reduced motion, and never waits if the page was already slow to load', () => {
-    win.matchMedia = (q) => ({ matches: q.includes('reduced-motion') })
+  it('?splash=1 forces the full splash even in a normal browser and after it was seen (for demos)', () => {
+    win.location = { search: '?splash=1' }; store.sp_splash_seen = '1'
+    dismissLaunchSplash(doc, win, () => 100)
+    vi.advanceTimersByTime(1600); expect(faded()).toBe(false)
+    vi.advanceTimersByTime(200); expect(faded()).toBe(true)
+    win.location = { search: '?splash=0' }
+  })
+
+  it('is short for reduced motion, even when forced', () => {
+    win.matchMedia = (q) => ({ matches: q.includes('reduced-motion') }); win.location = { search: '?splash=1' }
     dismissLaunchSplash(doc, win, () => 0)
-    vi.advanceTimersByTime(301); expect(splash.classList.contains('sp-splash--out')).toBe(true)
-    document.body.innerHTML = '<div id="sp-splash"></div>'
-    const late = document.getElementById('sp-splash'); win.matchMedia = () => ({ matches: false })
-    dismissLaunchSplash(document, win, () => 5000)
-    vi.advanceTimersByTime(1); expect(late.classList.contains('sp-splash--out')).toBe(true)
+    vi.advanceTimersByTime(301); expect(faded()).toBe(true)
+  })
+
+  it('never waits if the page was already slow to load', () => {
+    win.matchMedia = (q) => ({ matches: q.includes('standalone') })
+    dismissLaunchSplash(doc, win, () => 5000)
+    vi.advanceTimersByTime(1); expect(faded()).toBe(true)
+  })
+
+  it('still works when storage is blocked (private browsing): treated as a first launch', () => {
+    win.matchMedia = (q) => ({ matches: q.includes('standalone') })
+    win.sessionStorage = { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('blocked') } }
+    expect(dismissLaunchSplash(doc, win, () => 100)).toBe(true)
+    vi.advanceTimersByTime(1000); expect(faded()).toBe(false)
   })
 })

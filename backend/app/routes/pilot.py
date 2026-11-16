@@ -121,3 +121,23 @@ def admin_add_comparison_scores():
 @admin_required
 def admin_clear_comparison_scores():
     return jsonify({"removed": ps.clear_comparison_scores()})
+
+
+@pilot_bp.get("/survey")
+@login_required
+def get_survey():
+    from app.feature_models import PilotSurvey
+    row = PilotSurvey.query.filter_by(user_id=g.current_user.id).first()
+    return jsonify({"items": list(ps.SURVEY_ITEMS), "survey": None if not row else
+                    {**{k: getattr(row, k) for k in ps.SURVEY_ITEMS}, "comment": row.comment}})
+
+
+@pilot_bp.put("/survey")
+@login_required
+def put_survey():
+    if not ps.is_participating(g.current_user.id):
+        return jsonify({"error": "Agree to take part in the pilot first."}), 403
+    row, error = ps.save_survey(g.current_user.id, request.get_json(silent=True) or {})
+    if error:
+        return jsonify({"error": error}), 400
+    return jsonify({"saved": True})

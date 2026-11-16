@@ -253,7 +253,8 @@ def test_close_written_answers_are_flagged_as_approximate(app, world):
     partial = svc.grade_question(q, "answer " + q.correct_answer.split()[1] + " photosynthesis")      # some of the key terms
     wrong = svc.grade_question(q, "completely unrelated words about football")
     assert not wrong["is_correct"] and not wrong["uncertain"]
-    assert partial["uncertain"] == (0.35 <= partial["confidence"] < 0.75)
+    from app.services.fuzzy_grader import BORDERLINE_HIGH, BORDERLINE_LOW
+    assert partial["uncertain"] == (BORDERLINE_LOW <= partial["confidence"] < BORDERLINE_HIGH)
     mcq = Question.query.filter_by(question_type="multiple_choice").first()
     assert svc.grade_question(mcq, "Beta")["uncertain"] is False
 

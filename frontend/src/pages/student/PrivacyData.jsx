@@ -16,10 +16,13 @@ export default function PrivacyData() {
   const [form, setForm] = useState({ unit_id: '', score_percent: '', sat_on: '' })
   const [erase, setErase] = useState({ password: '', confirm: '' })
   const [busy, setBusy] = useState(false)
+  const [survey, setSurvey] = useState({ useful: 0, clear_plan: 0, trust_predictions: 0, easy_to_use: 0, would_recommend: 0, comment: '' })
+  const [surveySaved, setSurveySaved] = useState(false)
 
   const load = useCallback(async () => {
     try {
       const [p, s, r, sem] = await Promise.all([client.get('/privacy'), client.get('/pilot/status'), client.get('/pilot/exam-results'), client.get('/semesters')])
+      try { const sv = await client.get('/pilot/survey'); if (sv.data?.survey) { setSurvey({ comment: '', ...sv.data.survey }); setSurveySaved(true) } } catch { /* survey is optional */ }
       setPriv(p.data); setPilot(s.data); setResults(Array.isArray(r.data.results) ? r.data.results : [])
       const lists = await Promise.all((Array.isArray(sem.data.semesters) ? sem.data.semesters : []).map((x) => client.get(`/semesters/${x.id}/units`)))
       setUnits(lists.flatMap((x) => (Array.isArray(x.data.units) ? x.data.units : [])))
@@ -41,6 +44,11 @@ export default function PrivacyData() {
       await client.post('/pilot/exam-results', { unit_id: Number(form.unit_id), score_percent: Number(form.score_percent), ...(form.sat_on ? { sat_on: form.sat_on } : {}) })
       showToast('Exam result saved.', 'success'); setForm({ unit_id: '', score_percent: '', sat_on: '' }); load()
     } catch (err) { showToast(extractErrorMessage(err), 'error') }
+  }
+  const saveSurvey = async (e) => {
+    e.preventDefault()
+    try { await client.put('/pilot/survey', survey); setSurveySaved(true); showToast('Thank you. Your answers were saved.', 'success') }
+    catch (err) { showToast(extractErrorMessage(err), 'error') }
   }
   const download = async () => {
     try {
@@ -102,6 +110,20 @@ export default function PrivacyData() {
             <td>{r.score_percent}%</td><td>{r.error != null ? `${r.error > 0 ? '+' : ''}${r.error}` : '–'}</td></tr>)}</tbody></table></div>}
       </div>
 
+
+      {pilot.participating && <div className="card mb-24">
+        <h3 className="card-title">Short survey</h3>
+        <p className="card-subtitle">Five quick questions: 1 means strongly disagree, 5 means strongly agree. You can change your answers later.</p>
+        <form onSubmit={saveSurvey}>
+          {[['useful', 'StudyPulse helped me study'], ['clear_plan', 'My study plan was clear'], ['trust_predictions', 'I trusted the readiness and risk figures'], ['easy_to_use', 'It was easy to use'], ['would_recommend', 'I would recommend it to a classmate']].map(([key, text]) =>
+            <div className="form-group" key={key}><label htmlFor={`sv-${key}`}>{text}</label>
+              <select id={`sv-${key}`} value={survey[key] || ''} onChange={(e) => { setSurvey({ ...survey, [key]: Number(e.target.value) }); setSurveySaved(false) }} required>
+                <option value="">Choose 1 to 5</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></div>)}
+          <div className="form-group"><label htmlFor="sv-comment">Anything else? (optional)</label>
+            <textarea id="sv-comment" rows={2} maxLength={500} value={survey.comment || ''} onChange={(e) => setSurvey({ ...survey, comment: e.target.value })} /></div>
+          <button className="btn btn-primary" type="submit">{surveySaved ? 'Update my answers' : 'Send my answers'}</button>
+        </form>
+      </div>}
       <div className="card" style={{ borderColor: 'var(--danger, #dc2626)' }}>
         <h3 className="card-title">Erase my account</h3>
         <p className="card-subtitle">This permanently deletes your study data, uploaded files and account. It cannot be undone. If you ever paid, payment records are kept for accounting with your personal details removed.</p>

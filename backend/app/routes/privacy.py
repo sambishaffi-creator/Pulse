@@ -52,7 +52,8 @@ def build_policy():
                 "Opt out of all AI processing at any time in Privacy settings. StudyPulse keeps working; AI-only features decline honestly.",
                 "Delete a single document, a topic, a unit or a semester. Stored files and derived text, concepts and questions go with it.",
                 "Export your data at any time.",
-                "Delete your account. Your study data and files are erased; payment records are anonymised, not kept in your name."]},
+                "Delete your account. Your study data and files are erased; payment records are anonymised, not kept in your name.",
+                "Backups may keep a copy of deleted data until they expire."]},
             {"heading": "Security", "body": [
                 "Passwords are hashed. Sessions use secure cookies and can be ended on every device.",
                 "Your notes are visible only to your account. Administrators can remove content that breaks the acceptable-use rules."]},

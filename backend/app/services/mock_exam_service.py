@@ -8,7 +8,7 @@ from datetime import timedelta
 from app.extensions import db
 from app.feature_models import EvidenceEvent, LearnerState, MockExam, MockExamAttempt, QuestionProvenance
 from app.models import Question, Topic, Unit
-from app.services.fuzzy_grader import grade_answer
+from app.services.fuzzy_grader import grade_answer, BORDERLINE_HIGH, BORDERLINE_LOW
 from app.utils.time_utils import utcnow
 
 GRACE_SECONDS = 30            # network/clock slack after the nominal end time
@@ -161,7 +161,7 @@ def grade_question(q, answer, budget=None):
     # Written answers are marked by an approximate matcher. Close calls are flagged so
     # the student is told to compare with the expected answer instead of trusting the mark.
     result = {"is_correct": graded["is_correct"], "confidence": graded["confidence"],
-              "uncertain": 0.35 <= graded["confidence"] < 0.75, "method": "words"}
+              "uncertain": BORDERLINE_LOW <= graded["confidence"] < BORDERLINE_HIGH, "method": "words"}
     if result["uncertain"]:
         # Borderline for the word matcher: let the AI judge (when configured) compare the meaning.
         from app.services import semantic_service
