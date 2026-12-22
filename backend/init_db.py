@@ -150,6 +150,22 @@ def _sync_superadmin_email(app, superadmin):
           "Remove SUPERADMIN_SYNC_EMAIL from the environment now.")
 
 
+def _normalise_superadmin_email(superadmin):
+    """Repair an account seeded before the email was normalised: login compares against the
+    lower-cased, trimmed address, so a stored 'Name@Mail.com' or 'name@mail.com ' could never sign in."""
+    current = superadmin.email or ""
+    fixed = current.strip().lower()
+    if fixed == current or not fixed:
+        return
+    clash = User.query.filter(db.func.lower(User.email) == fixed, User.id != superadmin.id).first()
+    if clash:
+        print(f"[init_db] Super Administrator email {current!r} needs lower-casing but {fixed} is used by another account. Nothing changed.")
+        return
+    superadmin.email = fixed
+    db.session.commit()
+    print(f"[init_db] Super Administrator email normalised: {current!r} -> {fixed!r}")
+
+
 def bootstrap(app=None):
     """Create tables and seed the protected Super Administrator / default
     settings. Accepts an already-constructed Flask app (used by the test
@@ -170,11 +186,14 @@ def bootstrap(app=None):
                 existing_superadmin.email_verified = True
                 existing_superadmin.email_verified_at = utcnow()
                 db.session.commit()
+            _normalise_superadmin_email(existing_superadmin)
             print(f"[init_db] Protected Super Administrator already exists: {existing_superadmin.email}")
             if app.config.get("SUPERADMIN_SYNC_EMAIL"):
                 _sync_superadmin_email(app, existing_superadmin)
         else:
-            email = app.config["SUPERADMIN_EMAIL"]
+            # Login lower-cases and trims the typed email, so the stored one must be stored the same way,
+            # otherwise an email with a capital letter or a stray space can never match.
+            email = str(app.config["SUPERADMIN_EMAIL"] or "").strip().lower()
             password = app.config["SUPERADMIN_PASSWORD"]
             # .env.example ships SUPERADMIN_PASSWORD as a long placeholder
             # string so it passes the plain length check below - that's

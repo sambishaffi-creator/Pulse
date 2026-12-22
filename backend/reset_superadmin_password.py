@@ -77,11 +77,14 @@ def main(app=None):
             )
             sys.exit(1)
 
+        stored_email = superadmin.email or ""
+        superadmin.email = stored_email.strip().lower()  # login matches the trimmed, lower-cased address
         superadmin.password_hash = hash_password(new_password)
         superadmin.token_version += 1  # invalidate every existing session for this account
         superadmin.failed_login_attempts = 0
         superadmin.locked_until = None
         db.session.commit()
+        print(f"[reset_superadmin_password] Stored email was {stored_email!r}; now {superadmin.email!r}. Sign in with exactly this address.")
         print(f"[reset_superadmin_password] Password updated for {superadmin.email}. All existing sessions for this account have been logged out.")
 
 

@@ -157,3 +157,31 @@ class TestSuperadminEmailCorrection:
         init_db_app.config["SUPERADMIN_SYNC_EMAIL"] = True
         _run_init_db(init_db_app)
         assert User.query.filter_by(is_protected=True).one().email == "kasrap7@example.com"
+
+
+class TestSuperadminEmailNormalised:
+    """Login lower-cases and trims the typed email, so the stored one must match that form."""
+
+    def _login(self, client, email, password):
+        return client.post("/api/auth/login", json={"email": email, "password": password})
+
+    def test_mixed_case_env_email_still_signs_in(self, init_db_app):
+        init_db_app.config["SUPERADMIN_EMAIL"] = "  Owner@Example.COM "
+        init_db_app.config["SUPERADMIN_PASSWORD"] = "A-Strong-Passw0rd!"
+        _run_init_db(init_db_app)
+        with init_db_app.app_context():
+            sa = User.query.filter_by(is_protected=True).first()
+            assert sa.email == "owner@example.com"
+            assert verify_password("A-Strong-Passw0rd!", sa.password_hash)
+
+    def test_existing_mixed_case_account_is_repaired_on_startup(self, init_db_app):
+        init_db_app.config["SUPERADMIN_EMAIL"] = "owner@example.com"
+        init_db_app.config["SUPERADMIN_PASSWORD"] = "A-Strong-Passw0rd!"
+        _run_init_db(init_db_app)
+        with init_db_app.app_context():
+            sa = User.query.filter_by(is_protected=True).first()
+            sa.email = "Owner@Example.com"
+            db.session.commit()
+        _run_init_db(init_db_app)
+        with init_db_app.app_context():
+            assert User.query.filter_by(is_protected=True).first().email == "owner@example.com"
